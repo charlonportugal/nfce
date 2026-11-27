@@ -11,7 +11,7 @@ Gem::Specification.new do |spec|
   spec.license = "MIT"
   spec.required_ruby_version = ">= 4.0"
   spec.files = Dir.chdir(__dir__) do
-    Dir["lib/**/*", "LICENSE", "README.md"].select { File.file?(it) }
+    Dir["lib/**/*", "assets/**/*", "LICENSE", "README.md"].select { File.file?(it) }
   end
   spec.metadata = {
     "source_code_uri" => "https://github.com/ptec3000/nfce",
@@ -20,4 +20,6 @@ Gem::Specification.new do |spec|
   spec.add_dependency "nokogiri", "~> 1.16"
   spec.add_dependency "bigdecimal"
   spec.add_dependency "base64"
+  spec.add_dependency "prawn", "~> 2.5"
+  spec.add_dependency "rqrcode", "~> 3.0"
 end
