@@ -1,0 +1,23 @@
+require_relative "lib/nfce/version"
+
+Gem::Specification.new do |spec|
+  spec.name = "nfce"
+  spec.version = Nfce::VERSION
+  spec.authors = ["Acervo Tecnologia"]
+  spec.email = ["pedro@acervotecnologia.com.br"]
+  spec.summary = "Cliente Ruby da NFC-e 4.00"
+  spec.description = "Valida XML NFC-e com os XSDs oficiais e usa certificado A1. Sem Rails."
+  spec.homepage = "https://github.com/ptec3000/nfce"
+  spec.license = "MIT"
+  spec.required_ruby_version = ">= 4.0"
+  spec.files = Dir.chdir(__dir__) do
+    Dir["lib/**/*", "LICENSE", "README.md"].select { File.file?(it) }
+  end
+  spec.metadata = {
+    "source_code_uri" => "https://github.com/ptec3000/nfce",
+    "rubygems_mfa_required" => "true"
+  }
+  spec.add_dependency "nokogiri", "~> 1.16"
+  spec.add_dependency "bigdecimal"
+  spec.add_dependency "base64"
+end
