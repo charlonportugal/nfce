@@ -1,0 +1,42 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "../lib/nfce"
+
+command = ARGV.shift
+unless %w[status autorizar-teste].include?(command)
+  warn "Uso: homologacao status|autorizar-teste"
+  exit 2
+end
+
+begin
+  pfx_path = ENV.fetch("NFCE_PFX")
+  password_path = ENV.fetch("NFCE_SENHA_FILE")
+  cert = Nfce::Certificado.new(pfx: File.binread(pfx_path), senha: File.read(password_path).chomp)
+  client = Nfce::Client.new(certificado: cert)
+  if command == "status"
+    result = client.status_servico
+  else
+    emitente = {
+      cnpj: ENV.fetch("NFCE_CNPJ"), ie: ENV.fetch("NFCE_IE"), razao_social: ENV.fetch("NFCE_RAZAO_SOCIAL"),
+      logradouro: ENV.fetch("NFCE_LOGRADOURO"), numero: ENV.fetch("NFCE_NUMERO"),
+      bairro: ENV.fetch("NFCE_BAIRRO"), cep: ENV.fetch("NFCE_CEP")
+    }
+    nota = Nfce::Nota.new(ambiente: :homologacao, emitente: emitente,
+      serie: Integer(ENV.fetch("NFCE_SERIE", "1")), numero: Integer(ENV.fetch("NFCE_NUMERO_NFE", "1")),
+      emitida_em: Time.now, itens: [{codigo: "TESTE", descricao: "Produto de teste", ncm: "95049090",
+                                     cfop: "5102", csosn: "102", unidade: "UN", quantidade: "1", valor_unitario: "1.00"}],
+      pagamentos: [{forma: :dinheiro, valor: "1.00"}])
+    signed = Nfce::Signer.new(cert).sign(nota.to_xml, node: "infNFe")
+    xml = Nfce::QrCode.anexar(signed, ambiente: :homologacao)
+    result = client.autorizar(xml)
+  end
+  puts [result.codigo, result.motivo, (nota.chave if command == "autorizar-teste")].compact.join(" | ")
+  exit(result.retryable? ? 1 : 0)
+rescue KeyError => error
+  warn "Variável obrigatória ausente: #{error.key}"
+  exit 2
+rescue
+  warn "Falha ao preparar ou transmitir a consulta de homologação"
+  exit 1
+end

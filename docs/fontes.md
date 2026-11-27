@@ -355,6 +355,32 @@ Consultado em 26/11/2026.
 
 ---
 
+## 19. SOAP 1.2 e operações da SVRS (Task 5)
+
+Em 27/11/2026, consultas aos cinco WSDLs de homologação (URLs da tabela abaixo + `?wsdl`),
+usando `curl --cacert lib/nfce/ca/icp_brasil.pem`, retornaram HTTP 403 sem certificado de cliente.
+Não foi usado certificado real, nem executado `script/homologacao` contra a SVRS.
+
+Confirmação alternativa no código-fonte do `nfephp-org/sped-nfe`, commit
+`bc862a89ad89408d52c741bb0c9bebbfe6daf6aa`:
+
+- [storage/wsnfe_4.00_mod65.xml](https://github.com/nfephp-org/sped-nfe/blob/bc862a89ad89408d52c741bb0c9bebbfe6daf6aa/storage/wsnfe_4.00_mod65.xml),
+  grupo SVRS: `NFeAutorizacao4/nfeAutorizacaoLote`, `NFeConsultaProtocolo4/nfeConsultaNF`,
+  `NFeStatusServico4/nfeStatusServicoNF`, `NFeRecepcaoEvento4/nfeRecepcaoEvento` e
+  `NFeInutilizacao4/nfeInutilizacaoNF`.
+- [src/Common/Tools.php](https://github.com/nfephp-org/sped-nfe/blob/bc862a89ad89408d52c741bb0c9bebbfe6daf6aa/src/Common/Tools.php),
+  método `servico`: namespace `http://www.portalfiscal.inf.br/nfe/wsdl/<Servico>` e action
+  `<namespace>/<operacao>`; `sendRequest` usa SOAP 1.2.
+- [src/Tools.php](https://github.com/nfephp-org/sped-nfe/blob/bc862a89ad89408d52c741bb0c9bebbfe6daf6aa/src/Tools.php):
+  payload em `nfeDadosMsg` no namespace do serviço, sem elemento intermediário com o nome da operação.
+
+Cancelamentos na consulta foram conferidos também no XSD oficial local
+`NFe/leiauteConsSitNFe_v4.00.xsd`: `retConsSitNFe` pode conter `retCancNFe/infCanc`
+e `procEventoNFe` (com `evento` e `retEvento`).
+
+**Estado:** contrato SOAP confirmado por fonte alternativa; status 107 com certificado real
+pendente de execução pelo orquestrador.
+
 ## Outras regras achadas na pesquisa (para os Tasks 3 a 6)
 
 - **Endereços SVRS da NFC-e 4.00** (oficial, <https://dfe-portal.svrs.rs.gov.br/Nfce/Servicos>, 26/11/2026):
