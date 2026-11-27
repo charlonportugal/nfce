@@ -48,6 +48,20 @@ class SignerTest < Minitest::Test
       doc.xpath("//ds:Transform/@Algorithm", DS).map(&:value)
   end
 
+  def test_signer_remove_brancos_de_xml_formatado
+    formatted = Nokogiri::XML(xml).to_xml
+    assert formatted.match?(/>\s+</)
+    signed = @signer.sign(formatted, node: "infNFe")
+    refute signed.match?(/>\s+</)
+    refute signed.start_with?("<?xml")
+    verificar_assinatura(signed)
+  end
+
+  def test_recusa_brancos_remanescentes_no_no_assinado
+    fragment = xml.sub('<infNFe Id="NFe123">', '<infNFe Id="NFe123" xml:space="preserve"> ').sub("</infNFe>", " </infNFe>")
+    assert_raises(Nfce::Error) { @signer.sign(fragment, node: "infNFe") }
+  end
+
   def test_assinatura_de_evento_e_inutilizacao
     {"infEvento" => "evento", "infInut" => "inutNFe"}.each do |node, parent|
       fragment = "<#{parent} xmlns=\"#{NFE}\"><#{node} Id=\"ID123\"><x>valor</x></#{node}></#{parent}>"
@@ -61,6 +75,15 @@ class SignerTest < Minitest::Test
     assert_raises(Nfce::Error) { @signer.sign(xml, node: "infEvento") }
     assert_raises(Nfce::Error) { @signer.sign(xml.sub(' Id="NFe123"', ""), node: "infNFe") }
     assert_raises(Nfce::Error) { @signer.sign(xml.sub("</NFe>", '<outro Id="NFe123"/></NFe>'), node: "infNFe") }
+  end
+
+  def test_recusa_pai_sem_namespace_nfe
+    {"infNFe" => "NFe", "infEvento" => "evento", "infInut" => "inutNFe"}.each do |node, parent|
+      ["", ' xmlns="urn:outro"'].each do |namespace|
+        fragment = "<#{parent}#{namespace}><n:#{node} xmlns:n=\"#{NFE}\" Id=\"ID123\"><n:x>valor</n:x></n:#{node}></#{parent}>"
+        assert_raises(Nfce::Error) { @signer.sign(fragment, node: node) }
+      end
+    end
   end
 
   def test_preserva_espacos_comentarios_e_namespace_herdado

@@ -56,6 +56,24 @@ class QrCodeTest < Minitest::Test
     assert_equal "http://www.fazenda.df.gov.br/nfce/qrcode?p=#{n.chave}|3|1", Nfce::QrCode.url(signed(n), ambiente: :producao)
   end
 
+  def test_url_recusa_ambiente_diferente_do_xml
+    {homologacao: :producao, producao: :homologacao}.each do |ambiente_xml, ambiente_url|
+      xml = signed(nota(ambiente: ambiente_xml))
+      [nil, {id: 1, codigo: "CODIGO-TESTE"}].each do |csc|
+        assert_raises(ArgumentError) { Nfce::QrCode.url(xml, ambiente: ambiente_url, csc: csc) }
+      end
+    end
+  end
+
+  def test_anexar_recusa_ambiente_diferente_do_xml
+    {homologacao: :producao, producao: :homologacao}.each do |ambiente_xml, ambiente_url|
+      xml = signed(nota(ambiente: ambiente_xml))
+      [nil, {id: 1, codigo: "CODIGO-TESTE"}].each do |csc|
+        assert_raises(ArgumentError) { Nfce::QrCode.anexar(xml, ambiente: ambiente_url, csc: csc) }
+      end
+    end
+  end
+
   def test_xml_assinado_com_qrcode_valida_no_xsd
     xml = Nfce::QrCode.anexar(signed, ambiente: :homologacao)
     Nfce::Schema.validate!(xml, :nfe)
@@ -67,6 +85,17 @@ class QrCodeTest < Minitest::Test
 
   def test_assinatura_sobrevive_ao_anexar_qrcode
     xml = Nfce::QrCode.anexar(signed, ambiente: :homologacao)
+    assert_assinatura_valida(xml)
+  end
+
+  def test_xml_final_sem_espacos_entre_tags
+    xml = Nfce::QrCode.anexar(signed, ambiente: :homologacao)
+    refute xml.match?(/>\s+</)
+    refute xml.start_with?("<?xml")
+    assert_assinatura_valida(xml)
+  end
+
+  def assert_assinatura_valida(xml)
     doc = Nokogiri::XML(xml)
     target = doc.at_xpath("//n:infNFe", NS)
     signature = doc.at_xpath("//ds:Signature", DS)

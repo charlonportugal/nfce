@@ -25,6 +25,7 @@ module Nfce
       tp_amb = target.at_xpath("n:ide/n:tpAmb", "n" => NFE)&.text
       raise Error, "tpAmb inválido" unless %w[1 2].include?(tp_amb)
       base = URLS.fetch(ambiente) { raise ArgumentError, "Ambiente inválido: #{ambiente.inspect}" }
+      raise ArgumentError, "Ambiente não corresponde ao tpAmb da NFC-e" unless tp_amb == ((ambiente == :producao) ? "1" : "2")
       chave = id.delete_prefix("NFe")
       if csc
         csc_id = Integer(csc.fetch(:id).to_s, 10)
@@ -55,7 +56,7 @@ module Nfce
       url_chave.content = URL_CHAVE
       supplement.add_child(url_chave)
       signature.add_previous_sibling(supplement)
-      doc.to_xml(save_with: Nokogiri::XML::Node::SaveOptions::AS_XML)
+      doc.to_xml(save_with: Nokogiri::XML::Node::SaveOptions::AS_XML | Nokogiri::XML::Node::SaveOptions::NO_DECLARATION)
     end
   end
 end

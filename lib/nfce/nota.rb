@@ -83,7 +83,7 @@ module Nfce
             xml.infRespTec { tags(xml, CNPJ: @resp_tec[:cnpj], xContato: @resp_tec[:contato], email: @resp_tec[:email], fone: @resp_tec[:fone]) } if @resp_tec
           end
         end
-      end.to_xml
+      end.to_xml(save_with: Nokogiri::XML::Node::SaveOptions::AS_XML | Nokogiri::XML::Node::SaveOptions::NO_DECLARATION)
     end
 
     private

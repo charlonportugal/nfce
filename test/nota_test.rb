@@ -42,6 +42,12 @@ class NotaTest < Minitest::Test
     assert n.totais.values.all? { |v| v.is_a?(BigDecimal) }
   end
 
+  def test_to_xml_compacto_sem_declaracao
+    result = nota.to_xml
+    refute result.start_with?("<?xml")
+    refute result.match?(/>\s+</)
+  end
+
   def test_ide_df
     doc = xml
     {cUF: "53", cMunFG: "5300108", mod: "65", tpImp: "4", indFinal: "1", indPres: "1", tpEmis: "1", tpAmb: "2", indIntermed: "0", finNFe: "1", tpNF: "1", idDest: "1", procEmi: "0", natOp: "VENDA", verProc: "nfce-#{Nfce::VERSION}"}.each { |k, v| assert_equal v, doc.at_xpath("//ide/#{k}").text }
