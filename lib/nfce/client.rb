@@ -74,10 +74,10 @@ module Nfce
       protocol = Soap.find(root, "protNFe")
       info = Soap.find(protocol, "infProt")
       return invalid_response(xml, root) unless info
-      return error_result(xml, "chave da resposta difere da enviada", 200) if response_key_mismatch?(info, chave)
-
       code = response_code(info)
       return invalid_response(xml) unless code
+      return error_result(xml, "chave da resposta difere da enviada", 200) if [100, 150, 204].include?(code) && response_key_mismatch?(info, chave)
+
       attrs = {codigo: code, motivo: Soap.text(info, "xMotivo"), chave: chave, request_xml: xml, http_status: 200}
       case code
       when 100

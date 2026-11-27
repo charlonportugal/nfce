@@ -403,13 +403,25 @@ class ClientTest < Minitest::Test
     end
   end
 
-  def test_autorizar_chave_diferente_vira_error
+  def test_100_com_outra_chave_continua_error
     outra_chave = "53261112345678000195650010000000021123456780"
     stub_request(:post, AUTH_URL).to_return(status: 200, body: fixture("autorizacao_100", chave: outra_chave))
     result = client.autorizar(signed_nfe)
     assert_equal :error, result.status
     assert_equal "chave da resposta difere da enviada", result.motivo
     assert result.retryable?
+  end
+
+  def test_539_com_outra_chave_no_infprot_vira_rejected
+    outra_chave = "53261112345678000195650010000000021123456780"
+    body = fixture("autorizacao_100", chave: outra_chave).sub("<cStat>100</cStat>", "<cStat>539</cStat>").sub("Autorizado o uso da NF-e", "Duplicidade de NF-e com diferença na Chave de Acesso")
+    stub_request(:post, AUTH_URL).to_return(status: 200, body: body)
+
+    result = client.autorizar(signed_nfe)
+
+    assert_equal :rejected, result.status
+    assert_equal 539, result.codigo
+    refute result.retryable?
   end
 
   [217, 100].each do |code|
