@@ -28,6 +28,79 @@ class ClientTest < Minitest::Test
     File.read(File.expand_path("fixtures/svrs/#{name}.xml", __dir__)).gsub("{{CHAVE}}", chave)
   end
 
+  def test_autorizar_150_equivale_a_100
+    nfe = signed_nfe
+    body = fixture("autorizacao_100", chave: "53261112345678000195650010000000011123456786").sub("<cStat>100</cStat>", "<cStat>150</cStat>")
+    stub_request(:post, AUTH_URL).to_return(status: 200, body: body)
+    result = client.autorizar(nfe)
+    assert_equal :authorized, result.status
+    assert_equal 150, result.codigo
+    assert_equal "153260000000001", result.protocolo
+    assert_instance_of Time, result.autorizada_em
+    doc = Nokogiri::XML(result.xml)
+    assert_equal "150", doc.at_xpath("//*[local-name()='infProt']/*[local-name()='cStat']").text
+    assert_equal "53261112345678000195650010000000011123456786", result.chave
+  end
+
+  def test_consultar_150_equivale_a_100
+    chave = "53261112345678000195650010000000011123456786"
+    protocol = %(<protNFe><infProt><chNFe>#{chave}</chNFe><cStat>150</cStat><nProt>153260000000001</nProt><dhRecbto>2026-11-27T12:01:00-03:00</dhRecbto></infProt></protNFe>)
+    body = response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>150</cStat>#{protocol}</retConsSitNFe>))
+    stub_request(:post, CONSULT_URL).to_return(status: 200, body: body)
+    result = client.consultar(chave, xml_enviado: signed_nfe)
+    assert_equal :authorized, result.status
+    assert_equal 150, result.codigo
+    assert_equal "153260000000001", result.protocolo
+    assert_instance_of Time, result.autorizada_em
+    assert_equal "nfeProc", Nokogiri::XML(result.xml).root.name
+    assert_nil client.consultar(chave).xml
+  end
+
+  def test_consultar_150_com_cancelamento_equivale_a_100
+    event = %(<procEventoNFe><evento><infEvento><tpEvento>110111</tpEvento></infEvento></evento><retEvento><infEvento><cStat>135</cStat><nProt>153260000000002</nProt></infEvento></retEvento></procEventoNFe>)
+    body = response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>150</cStat>#{event}</retConsSitNFe>))
+    stub_request(:post, CONSULT_URL).to_return(status: 200, body: body)
+    result = client.consultar(CHAVE)
+    assert_equal :canceled, result.status
+    assert_equal "153260000000002", result.protocolo
+  end
+
+  def test_539_expoe_chave_existente_do_motivo
+    outra_chave = "53261112345678000195650010000000021123456780"
+    motivo = "Rejeição: Duplicidade de NF-e com diferença na Chave de Acesso [chNFe:#{outra_chave}][nRec:123456789012345]"
+    body = fixture("autorizacao_100", chave: outra_chave).sub("<cStat>100</cStat>", "<cStat>539</cStat>").sub("Autorizado o uso da NF-e", motivo)
+    stub_request(:post, AUTH_URL).to_return(status: 200, body: body)
+    result = client.autorizar(signed_nfe)
+    assert_equal :rejected, result.status
+    assert_equal 539, result.codigo
+    assert_equal "53261112345678000195650010000000011123456786", result.chave
+    assert_equal outra_chave, result.chave_existente
+    assert_equal motivo, result.motivo
+    refute result.retryable?
+    assert result.chave_existente.frozen?
+  end
+
+  def test_539_sem_chave_existente_valida_retorna_nil
+    ["Duplicidade", "Duplicidade [chNFe:123]", "Duplicidade [chNFe:#{CHAVE}0]"].each do |motivo|
+      body = fixture("autorizacao_100").sub("<cStat>100</cStat>", "<cStat>539</cStat>").sub("Autorizado o uso da NF-e", motivo)
+      stub_request(:post, AUTH_URL).to_return(status: 200, body: body)
+      result = client.autorizar(signed_nfe)
+      assert_equal :rejected, result.status
+      assert_nil result.chave_existente
+    end
+  end
+
+  def test_autorizar_rejeita_ambiente_diferente_antes_da_rede
+    [:producao, :homologacao].each do |ambiente|
+      stub_request(:post, Nfce::Client::ENDPOINTS[ambiente][:autorizacao].last).to_return(status: 503)
+      outro = (ambiente == :producao) ? :homologacao : :producao
+      error = assert_raises(ArgumentError) { client(ambiente: ambiente).autorizar(signed_nfe(ambiente: outro)) }
+      assert_match(/ambiente/i, error.message)
+    end
+    assert_not_requested(:post, AUTH_URL)
+    assert_not_requested(:post, Nfce::Client::ENDPOINTS[:producao][:autorizacao].last)
+  end
+
   def test_status_107_uses_soap12_and_secure_mtls
     stub_request(:post, URL).to_return(status: 200, body: fixture("status_107"))
     result = client.status_servico

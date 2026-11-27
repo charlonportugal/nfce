@@ -2,7 +2,7 @@
 
 module Nfce
   class Result
-    FIELDS = %i[status codigo motivo chave protocolo autorizada_em xml request_xml http_status].freeze
+    FIELDS = %i[status codigo motivo chave chave_existente protocolo autorizada_em xml request_xml http_status].freeze
     attr_reader(*FIELDS)
 
     def initialize(status:, **values)

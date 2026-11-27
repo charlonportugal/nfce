@@ -23,7 +23,7 @@ begin
       bairro: ENV.fetch("NFCE_BAIRRO"), cep: ENV.fetch("NFCE_CEP")
     }
     nota = Nfce::Nota.new(ambiente: :homologacao, emitente: emitente,
-      serie: Integer(ENV.fetch("NFCE_SERIE", "1")), numero: Integer(ENV.fetch("NFCE_NUMERO_NFE", "1")),
+      serie: Integer(ENV.fetch("NFCE_SERIE", "1"), 10), numero: Integer(ENV.fetch("NFCE_NUMERO_NFE", "1"), 10),
       emitida_em: Time.now, itens: [{codigo: "TESTE", descricao: "Produto de teste", ncm: "95049090",
                                      cfop: "5102", csosn: "102", unidade: "UN", quantidade: "1", valor_unitario: "1.00"}],
       pagamentos: [{forma: :dinheiro, valor: "1.00"}])

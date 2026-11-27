@@ -64,6 +64,9 @@ module Nfce
       chave = source.at_xpath("/*[local-name()='NFe']/*[local-name()='infNFe']")&.[]("Id")&.delete_prefix("NFe")
       raise ArgumentError, "NFe assinada com QR Code inválida" unless chave&.match?(/\A\d{44}\z/) && Soap.find(source, "infNFeSupl") && Soap.find(source, "Signature")
 
+      ambiente_nota = source.at_xpath("/*[local-name()='NFe']/*[local-name()='infNFe']/*[local-name()='ide']/*[local-name()='tpAmb']")&.text
+      raise ArgumentError, "Ambiente da nota difere do ambiente do cliente" unless ambiente_nota == tp_amb
+
       lot = "#{Time.now.to_i}#{SecureRandom.random_number(100_000).to_s.rjust(5, "0")}"[-15, 15]
       xml = %(<enviNFe xmlns="#{Soap::NFE}" versao="4.00"><idLote>#{lot}</idLote><indSinc>1</indSinc>#{nfe}</enviNFe>)
       Schema.validate!(xml, :envi_nfe)
@@ -80,9 +83,12 @@ module Nfce
 
       attrs = {codigo: code, motivo: Soap.text(info, "xMotivo"), chave: chave, request_xml: xml, http_status: 200}
       case code
-      when 100
+      when 100, 150
         Result.new(**attrs, status: :authorized, protocolo: Soap.text(info, "nProt"), autorizada_em: parse_time(Soap.text(info, "dhRecbto")), xml: nfe_proc(nfe, protocol))
       when 204 then Result.new(**attrs, status: :duplicate)
+      when 539
+        existente = attrs[:motivo]&.match(/\[chNFe:([0-9]{44})\]/)&.[](1)
+        Result.new(**attrs, status: :rejected, chave_existente: existente)
       else Result.new(**attrs, status: :rejected)
       end
     rescue Nokogiri::XML::SyntaxError
@@ -107,14 +113,14 @@ module Nfce
       return Result.new(**attrs, status: :not_found) if code == 217
 
       cancel = cancellation_from_consult(root)
-      if code == 101 || (code == 100 && cancel)
+      if code == 101 || ([100, 150].include?(code) && cancel)
         cancel_info = if cancel&.name == "procEventoNFe"
           Soap.find(Soap.find(cancel, "retEvento"), "infEvento")
         else
           Soap.find(cancel, "infCanc")
         end
         Result.new(**attrs, status: :canceled, protocolo: Soap.text(cancel_info, "nProt"), xml: cancel && Soap.fragment(cancel))
-      elsif code == 100
+      elsif [100, 150].include?(code)
         protocol = Soap.find(root, "protNFe")
         info = Soap.find(protocol, "infProt")
         return invalid_response(xml) unless info

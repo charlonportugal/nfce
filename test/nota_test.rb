@@ -33,6 +33,10 @@ class NotaTest < Minitest::Test
     assert_kind_of Nfce::Error, e
   end
 
+  def test_emitida_em_nil_gera_invalid
+    rejeita("Data de emissão", emitida_em: nil)
+  end
+
   def test_nota_xml_valida_no_xsd
     n = nota
     doc, ns = validar_nota(n)

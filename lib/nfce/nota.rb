@@ -35,6 +35,7 @@ module Nfce
       @ambiente = ambiente
       @emitente = emitente.dup
       @serie, @numero = serie, numero
+      raise Invalid.new(["Data de emissão obrigatória"]) if emitida_em.nil?
       @emitida_em = emitida_em.to_time.getlocal("-03:00")
       @itens = itens.map(&:dup)
       @pagamentos = pagamentos.map(&:dup)

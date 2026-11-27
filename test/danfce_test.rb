@@ -27,6 +27,13 @@ class DanfceTest < Minitest::Test
 
   def texto(pdf) = PDF::Reader.new(StringIO.new(pdf)).pages.map(&:text).join(" ").gsub(/\s+/, " ")
 
+  def test_protocolo_de_outra_chave_gera_error
+    doc = Nokogiri::XML(fixture("nfeproc_autorizada.xml"))
+    doc.at_xpath("//n:infProt/n:chNFe", Nfce::Danfce::NS).content = "53261112345678000195650010000000021123456780"
+    error = assert_raises(Nfce::Error) { Nfce::Danfce.new(doc.to_xml) }
+    assert_match(/chave/i, error.message)
+  end
+
   def test_pdf_80mm
     pdf = render
     assert pdf.start_with?("%PDF")

@@ -40,6 +40,7 @@ module Nfce
       raise Error, "total/ICMSTot ausente" unless @nfe.at_xpath("n:total/n:ICMSTot", NS)
       raise Error, "infNFeSupl (QR Code) ausente" unless @supl && qr_code_url
       raise Error, "protNFe ausente: o DANFE NFC-e precisa da NFC-e autorizada" unless @prot && texto(@prot, "n:nProt")
+      raise Error, "Chave do protocolo difere da chave da NFC-e" unless texto(@prot, "n:chNFe") == @nfe["Id"].delete_prefix("NFe")
       status = texto(@prot, "n:cStat")
       raise Error, "NFC-e não autorizada (cStat #{status || "ausente"})" unless AUTORIZADA.include?(status)
       @emitida_em = hora_local(@nfe, "n:ide/n:dhEmi")

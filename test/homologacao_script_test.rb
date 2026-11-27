@@ -45,6 +45,14 @@ class HomologacaoScriptTest < Minitest::Test
   end
 
   def test_autorizar_teste_prints_only_status_reason_and_key
+    autorizar_teste
+  end
+
+  def test_serie_e_numero_com_zero_inicial_sao_decimais
+    autorizar_teste(serie: "008", numero: "009", serie_esperada: "8", numero_esperado: "9")
+  end
+
+  def autorizar_teste(serie: "1", numero: "1", serie_esperada: "1", numero_esperado: "1")
     Dir.mktmpdir do |dir|
       pfx = File.join(dir, "test.pfx")
       password = File.join(dir, "password")
@@ -56,6 +64,9 @@ class HomologacaoScriptTest < Minitest::Test
         class Nfce::Client
           def autorizar(xml)
             raise "QR ausente" unless xml.include?("infNFeSupl")
+            doc = Nokogiri::XML(xml)
+            raise "Série incorreta" unless doc.at_xpath("//*[local-name()='serie']").text == #{serie_esperada.inspect}
+            raise "Número incorreto" unless doc.at_xpath("//*[local-name()='nNF']").text == #{numero_esperado.inspect}
             Nfce::Result.new(status: :authorized, codigo: 100, motivo: "Autorizado")
           end
         end
@@ -63,6 +74,7 @@ class HomologacaoScriptTest < Minitest::Test
       env = {
         "NFCE_PFX" => pfx, "NFCE_SENHA_FILE" => password, "RUBYOPT" => "-r#{preload}",
         "NFCE_CNPJ" => "12345678000195", "NFCE_IE" => "0730000100109", "NFCE_RAZAO_SOCIAL" => "Loja Teste",
+        "NFCE_SERIE" => serie, "NFCE_NUMERO_NFE" => numero,
         "NFCE_LOGRADOURO" => "Rua Um", "NFCE_NUMERO" => "1", "NFCE_BAIRRO" => "Centro", "NFCE_CEP" => "70000000"
       }
       stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, SCRIPT, "autorizar-teste")

@@ -1,0 +1,7 @@
+*.pfx
+*.p12
+*.gem
+/pkg/
+/tmp/
+.bundle/
+coverage/

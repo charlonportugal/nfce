@@ -11,7 +11,9 @@ Gem::Specification.new do |spec|
   spec.license = "MIT"
   spec.required_ruby_version = ">= 4.0"
   spec.files = Dir.chdir(__dir__) do
-    Dir["lib/**/*", "assets/**/*", "LICENSE", "README.md"].select { File.file?(it) }
+    `git ls-files -z`.split("\x0").select do |path|
+      path.start_with?("lib/", "assets/") || %w[LICENSE README.md CHANGELOG.md].include?(path)
+    end
   end
   spec.metadata = {
     "source_code_uri" => "https://github.com/ptec3000/nfce",
