@@ -42,6 +42,40 @@ class ClientTest < Minitest::Test
     assert_equal "53261112345678000195650010000000011123456786", result.chave
   end
 
+  def test_autorizar_110_denegada_preserva_protocolo
+    nfe = signed_nfe
+    chave = Nokogiri::XML(nfe).at_xpath("//*[local-name()='infNFe']")["Id"].delete_prefix("NFe")
+    body = fixture("autorizacao_100", chave: chave).sub("<cStat>100</cStat>", "<cStat>110</cStat>").sub("Autorizado o uso da NF-e", "Uso Denegado")
+    stub_request(:post, AUTH_URL).to_return(status: 200, body: body)
+
+    result = client.autorizar(nfe)
+
+    assert_equal :denied, result.status
+    assert_equal 110, result.codigo
+    assert_equal "153260000000001", result.protocolo
+    assert_instance_of Time, result.autorizada_em
+    doc = Nokogiri::XML(result.xml)
+    assert_equal "nfeProc", doc.root.name
+    assert_equal "110", doc.at_xpath("//*[local-name()='infProt']/*[local-name()='cStat']").text
+    assert_equal chave, doc.at_xpath("//*[local-name()='infProt']/*[local-name()='chNFe']").text
+  end
+
+  def test_autorizar_302_denegada_preserva_protocolo
+    nfe = signed_nfe
+    chave = Nokogiri::XML(nfe).at_xpath("//*[local-name()='infNFe']")["Id"].delete_prefix("NFe")
+    body = fixture("autorizacao_100", chave: chave).sub("<cStat>100</cStat>", "<cStat>302</cStat>").sub("Autorizado o uso da NF-e", "Uso Denegado")
+    stub_request(:post, AUTH_URL).to_return(status: 200, body: body)
+
+    result = client.autorizar(nfe)
+
+    assert_equal :denied, result.status
+    assert_equal 302, result.codigo
+    assert_equal "153260000000001", result.protocolo
+    doc = Nokogiri::XML(result.xml)
+    assert_equal "nfeProc", doc.root.name
+    assert_equal "302", doc.at_xpath("//*[local-name()='infProt']/*[local-name()='cStat']").text
+  end
+
   def test_consultar_150_equivale_a_100
     chave = "53261112345678000195650010000000011123456786"
     protocol = %(<protNFe><infProt><chNFe>#{chave}</chNFe><cStat>150</cStat><nProt>153260000000001</nProt><dhRecbto>2026-11-27T12:01:00-03:00</dhRecbto></infProt></protNFe>)
@@ -54,6 +88,49 @@ class ClientTest < Minitest::Test
     assert_instance_of Time, result.autorizada_em
     assert_equal "nfeProc", Nokogiri::XML(result.xml).root.name
     assert_nil client.consultar(chave).xml
+  end
+
+  def test_consultar_301_denegada_preserva_protocolo_e_xml_enviado
+    nfe = signed_nfe
+    chave = Nokogiri::XML(nfe).at_xpath("//*[local-name()='infNFe']")["Id"].delete_prefix("NFe")
+    protocol = %(<protNFe><infProt><chNFe>#{chave}</chNFe><cStat>301</cStat><nProt>153260000000001</nProt><dhRecbto>2026-11-27T12:01:00-03:00</dhRecbto></infProt></protNFe>)
+    body = response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>301</cStat><chNFe>#{chave}</chNFe><xMotivo>Uso Denegado</xMotivo>#{protocol}</retConsSitNFe>))
+    stub_request(:post, CONSULT_URL).to_return(status: 200, body: body)
+
+    result = client.consultar(chave, xml_enviado: nfe)
+
+    assert_equal :denied, result.status
+    assert_equal 301, result.codigo
+    assert_equal "153260000000001", result.protocolo
+    assert_instance_of Time, result.autorizada_em
+    doc = Nokogiri::XML(result.xml)
+    assert_equal "nfeProc", doc.root.name
+    assert_equal "301", doc.at_xpath("//*[local-name()='infProt']/*[local-name()='cStat']").text
+    assert_equal chave, doc.at_xpath("//*[local-name()='infProt']/*[local-name()='chNFe']").text
+  end
+
+  def test_consultar_rejeita_xml_enviado_de_outra_chave
+    protocol = %(<protNFe><infProt><chNFe>#{CHAVE}</chNFe><cStat>301</cStat><nProt>153260000000001</nProt></infProt></protNFe>)
+    body = response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>301</cStat><chNFe>#{CHAVE}</chNFe>#{protocol}</retConsSitNFe>))
+    stub_request(:post, CONSULT_URL).to_return(status: 200, body: body)
+
+    assert_raises(ArgumentError) { client.consultar(CHAVE, xml_enviado: signed_nfe) }
+    assert_not_requested(:post, CONSULT_URL)
+  end
+
+  def test_consultar_aceita_chave_numerica_com_xml_enviado_correspondente
+    nfe = signed_nfe
+    chave = Nokogiri::XML(nfe).at_xpath("//*[local-name()='infNFe']")["Id"].delete_prefix("NFe")
+    protocol = %(<protNFe><infProt><chNFe>#{chave}</chNFe><cStat>301</cStat><nProt>153260000000001</nProt></infProt></protNFe>)
+    body = response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>301</cStat><chNFe>#{chave}</chNFe>#{protocol}</retConsSitNFe>))
+    stub_request(:post, CONSULT_URL).to_return(status: 200, body: body)
+
+    result = client.consultar(chave.to_i, xml_enviado: nfe)
+
+    assert_equal :denied, result.status
+    assert_equal 301, result.codigo
+    assert_equal "153260000000001", result.protocolo
+    assert_equal "nfeProc", Nokogiri::XML(result.xml).root.name
   end
 
   def test_consultar_150_com_cancelamento_equivale_a_100
@@ -297,9 +374,10 @@ class ClientTest < Minitest::Test
 
   def test_consultation_100_builds_nfe_proc_with_saved_xml
     nfe = signed_nfe
-    protocol = %(<protNFe><infProt><cStat>100</cStat><nProt>153260000000001</nProt><dhRecbto>2026-11-27T12:01:00-03:00</dhRecbto></infProt></protNFe>)
-    stub_request(:post, CONSULT_URL).to_return(status: 200, body: response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>100</cStat>#{protocol}</retConsSitNFe>)))
-    result = client.consultar(CHAVE, xml_enviado: nfe)
+    chave = Nokogiri::XML(nfe).at_xpath("//*[local-name()='infNFe']")["Id"].delete_prefix("NFe")
+    protocol = %(<protNFe><infProt><chNFe>#{chave}</chNFe><cStat>100</cStat><nProt>153260000000001</nProt><dhRecbto>2026-11-27T12:01:00-03:00</dhRecbto></infProt></protNFe>)
+    stub_request(:post, CONSULT_URL).to_return(status: 200, body: response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>100</cStat><chNFe>#{chave}</chNFe>#{protocol}</retConsSitNFe>)))
+    result = client.consultar(chave, xml_enviado: nfe)
     assert_equal :authorized, result.status
     assert_equal "nfeProc", Nokogiri::XML(result.xml).root.name
     assert_includes result.xml, "<protNFe"
@@ -483,6 +561,20 @@ class ClientTest < Minitest::Test
     assert_equal :error, result.status
     assert_equal "chave da resposta difere da enviada", result.motivo
     assert result.retryable?
+  end
+
+  def test_denegacao_com_outra_chave_continua_error
+    nfe = signed_nfe
+    outra_chave = "53261112345678000195650010000000021123456780"
+    [110, 301, 302].each do |code|
+      body = fixture("autorizacao_100", chave: outra_chave).sub("<cStat>100</cStat>", "<cStat>#{code}</cStat>")
+      stub_request(:post, AUTH_URL).to_return(status: 200, body: body)
+
+      result = client.autorizar(nfe)
+
+      assert_equal :error, result.status, "cStat #{code} deve validar a chave da resposta"
+      assert_equal "chave da resposta difere da enviada", result.motivo
+    end
   end
 
   def test_539_com_outra_chave_no_infprot_vira_rejected

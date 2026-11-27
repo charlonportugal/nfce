@@ -79,12 +79,13 @@ module Nfce
       return invalid_response(xml, root) unless info
       code = response_code(info)
       return invalid_response(xml) unless code
-      return error_result(xml, "chave da resposta difere da enviada", 200) if [100, 150, 204].include?(code) && response_key_mismatch?(info, chave)
+      return error_result(xml, "chave da resposta difere da enviada", 200) if [100, 150, 204, 110, 301, 302].include?(code) && response_key_mismatch?(info, chave)
 
       attrs = {codigo: code, motivo: Soap.text(info, "xMotivo"), chave: chave, request_xml: xml, http_status: 200}
       case code
-      when 100, 150
-        Result.new(**attrs, status: :authorized, protocolo: Soap.text(info, "nProt"), autorizada_em: parse_time(Soap.text(info, "dhRecbto")), xml: nfe_proc(nfe, protocol))
+      when 100, 150, 110, 301, 302
+        status = [100, 150].include?(code) ? :authorized : :denied
+        Result.new(**attrs, status: status, protocolo: Soap.text(info, "nProt"), autorizada_em: parse_time(Soap.text(info, "dhRecbto")), xml: nfe_proc(nfe, protocol))
       when 204 then Result.new(**attrs, status: :duplicate)
       when 539
         existente = attrs[:motivo]&.match(/\[chNFe:([0-9]{44})\]/)&.[](1)
@@ -97,6 +98,13 @@ module Nfce
 
     def consultar(chave, xml_enviado: nil)
       raise ArgumentError, "Chave inválida" unless chave.to_s.match?(/\A\d{44}\z/)
+      nfe_enviado = if xml_enviado
+        source = Nokogiri::XML(xml_enviado) { |config| config.strict.nonet }
+        chave_enviada = source.at_xpath("/*[local-name()='NFe']/*[local-name()='infNFe']")&.[]("Id")&.delete_prefix("NFe")
+        raise ArgumentError, "chave do XML enviado difere da consultada" unless chave_enviada == chave.to_s
+
+        Soap.compact(xml_enviado)
+      end
 
       xml = %(<consSitNFe xmlns="#{Soap::NFE}" versao="4.00"><tpAmb>#{tp_amb}</tpAmb><xServ>CONSULTAR</xServ><chNFe>#{chave}</chNFe></consSitNFe>)
       Schema.validate!(xml, :cons_sit)
@@ -120,11 +128,12 @@ module Nfce
           Soap.find(cancel, "infCanc")
         end
         Result.new(**attrs, status: :canceled, protocolo: Soap.text(cancel_info, "nProt"), xml: cancel && Soap.fragment(cancel))
-      elsif [100, 150].include?(code)
+      elsif [100, 150, 110, 301, 302].include?(code)
         protocol = Soap.find(root, "protNFe")
         info = Soap.find(protocol, "infProt")
         return invalid_response(xml) unless info
-        Result.new(**attrs, status: :authorized, protocolo: Soap.text(info, "nProt"), autorizada_em: parse_time(Soap.text(info, "dhRecbto")), xml: xml_enviado && nfe_proc(Soap.compact(xml_enviado), protocol))
+        status = [100, 150].include?(code) ? :authorized : :denied
+        Result.new(**attrs, status: status, protocolo: Soap.text(info, "nProt"), autorizada_em: parse_time(Soap.text(info, "dhRecbto")), xml: nfe_enviado && nfe_proc(nfe_enviado, protocol))
       else
         Result.new(**attrs, status: :error)
       end

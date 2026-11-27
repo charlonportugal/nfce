@@ -17,10 +17,10 @@ As decisões e fontes fiscais estão em [docs/fontes.md](docs/fontes.md).
 Requer Ruby 4.0 ou superior. No `Gemfile`:
 
 ```ruby
-gem "nfce", github: "ptec3000/nfce", tag: "v0.1.0"
+gem "nfce", github: "ptec3000/nfce", tag: "v0.1.1"
 ```
 
-Execute `bundle install`. Use seu próprio certificado A1 e dados de emitente habilitado no ambiente escolhido. A tag `v0.1.0` precisa existir no GitHub para a instalação acima funcionar.
+Execute `bundle install`. Use seu próprio certificado A1 e dados de emitente habilitado no ambiente escolhido. A tag `v0.1.1` precisa existir no GitHub para a instalação acima funcionar.
 
 ## Começo rápido
 
@@ -61,6 +61,9 @@ when :authorized
   File.binwrite("nota.xml", resultado.xml) # nfeProc autorizado
   File.binwrite("danfce.pdf", Nfce::Danfce.new(resultado.xml).render)
   puts resultado.chave
+when :denied
+  File.binwrite("nota-denegada.xml", resultado.xml) # preserve o protNFe e o protocolo
+  warn "Uso denegado #{resultado.codigo}: #{resultado.motivo}; nunca inutilize este número"
 when :duplicate
   # Consulte a chave original e recupere a situação antes de seguir.
   warn "Nota já recebida: #{resultado.codigo} #{resultado.motivo}"
@@ -76,7 +79,7 @@ Guarde `nota.chave`, `nota.codigo_numerico`, o XML enviado e o resultado. Uma no
 
 `ambiente:` aceita `:homologacao` ou `:producao` em `Nota.new`, `QrCode.anexar` e `Client.new`. Os três valores devem coincidir. O cliente recusa uma nota cujo `tpAmb` não corresponda ao seu ambiente. A homologação troca o texto do primeiro produto e do consumidor identificado pelos textos obrigatórios da SEFAZ.
 
-Para consultar depois de uma resposta incerta, passe o mesmo XML que foi enviado. Sem `xml_enviado:`, a consulta informa a autorização e o protocolo, mas não tem o XML da nota para formar `nfeProc` e gerar o DANFE:
+Para consultar depois de uma resposta incerta, passe o mesmo XML que foi enviado, com a chave correspondente. Sem `xml_enviado:`, a consulta informa a autorização e o protocolo, mas não tem o XML da nota para formar `nfeProc` e gerar o DANFE:
 
 ```ruby
 consulta = cliente.consultar(nota.chave, xml_enviado: enviado)
@@ -94,8 +97,8 @@ Cada método de `Client` devolve um `Nfce::Result`, com `status`, `codigo` (cSta
 | Método | Status possíveis | Ação do app |
 | --- | --- | --- |
 | `status_servico` | `:ok` (107), `:error` | `:ok`: serviço operando. `:error`: registrar `codigo`/`motivo`, aguardar e consultar de novo. |
-| `autorizar(xml)` | `:authorized` (100 ou 150), `:duplicate` (204), `:rejected`, `:error` | `:authorized`: persistir chave, protocolo e `xml` e só então entregar o DANFE. `:duplicate`: consultar a mesma chave. `:rejected`: corrigir a causa; em 407 usar QR v2 com CSC; em 539 consultar a chave existente, sem inutilizar. `:error`: consultar a chave antes de eventual reenvio do mesmo XML. |
-| `consultar(chave, xml_enviado: nil)` | `:authorized` (100 ou 150), `:canceled` (101 ou evento de cancelamento vinculado), `:not_found` (217), `:error` | `:authorized`: guardar protocolo e situação; `xml` só é montado com `xml_enviado:`. `:canceled`: marcar cancelada e guardar o XML de cancelamento se vier. `:not_found`: conferir chave e contexto antes de nova emissão. `:error`: investigar ou repetir mais tarde. |
+| `autorizar(xml)` | `:authorized` (100 ou 150), `:denied` (110, 301 ou 302), `:duplicate` (204), `:rejected`, `:error` | `:authorized`: persistir chave, protocolo e `xml` e só então entregar o DANFE. `:denied`: persistir chave, protocolo e `xml`; a SEFAZ registrou o número, que nunca pode ser inutilizado. `:duplicate`: consultar a mesma chave. `:rejected`: corrigir a causa; em 407 usar QR v2 com CSC; em 539 consultar a chave existente, sem inutilizar. `:error`: consultar a chave antes de eventual reenvio do mesmo XML. |
+| `consultar(chave, xml_enviado: nil)` | `:authorized` (100 ou 150), `:denied` (110, 301 ou 302), `:canceled` (101 ou evento de cancelamento vinculado), `:not_found` (217), `:error` | `:authorized`: guardar protocolo e situação; o `nfeProc` só é montado com `xml_enviado:` da mesma chave. `:denied`: guardar protocolo e, com `xml_enviado:` da mesma chave, o `nfeProc`; nunca inutilizar o número. `:canceled`: marcar cancelada e guardar o XML de cancelamento se vier. `:not_found`: conferir chave e contexto antes de nova emissão. `:error`: investigar ou repetir mais tarde. |
 | `cancelar(chave:, protocolo:, cnpj:, justificativa:)` | `:canceled` (135 ou 155), `:duplicate` (218 ou 573), `:rejected`, `:error` | `:canceled`: guardar protocolo e evento. `:duplicate`: consultar a chave para confirmar o cancelamento. `:rejected`: corrigir ou informar a recusa. `:error`: consultar a chave antes de repetir o evento. |
 | `inutilizar(cnpj:, serie:, numero_inicial:, numero_final:, justificativa:, ano:)` | `:inutilized` (102, 256 ou 563), `:number_in_use` (241), `:rejected`, `:error` | `:inutilized`: registrar a faixa e o protocolo quando disponível. `:number_in_use`: verificar a nota que usou o número; não marcar a faixa como inutilizada. `:rejected`: corrigir/investigar. `:error`: consultar o estado antes de novo pedido. |
 
