@@ -334,4 +334,116 @@ class ClientTest < Minitest::Test
     stub_request(:post, URL).to_return(status: 200, body: "<html>down</html>")
     assert_equal :error, client.status_servico.status
   end
+
+  def fix_round_cancelar
+    client.cancelar(chave: CHAVE, protocolo: "153260000000001", cnpj: "12345678000195", justificativa: "Erro no pedido original")
+  end
+
+  def fix_round_inutilizar
+    client.inutilizar(cnpj: "12345678000195", serie: 1, numero_inicial: 1, numero_final: 2, justificativa: "Falha na sequencia", ano: 2026)
+  end
+
+  def test_econnaborted_vira_error_sem_expor_detalhes
+    stub_request(:post, URL).to_raise(Errno::ECONNABORTED.new("detalhe privado"))
+    result = client.status_servico
+    assert_equal :error, result.status
+    assert result.retryable?
+    refute_includes result.motivo, "detalhe privado"
+  end
+
+  {
+    autorizar: [AUTH_URL, "NFeAutorizacao4", "retEnviNFe"],
+    cancelar: [EVENT_URL, "NFeRecepcaoEvento4", "retEnvEvento"],
+    inutilizar: [INUT_URL, "NFeInutilizacao4", "retInutNFe"]
+  }.each do |operation, (url, service, root)|
+    [656, 225].each do |code|
+      define_method("test_#{operation}_sem_resultado_preserva_codigo_do_lote_#{code}") do
+        body = response(service, %(<#{root} xmlns="#{NFE}"><cStat>#{code}</cStat><xMotivo>Rejeicao do lote</xMotivo></#{root}>))
+        stub_request(:post, url).to_return(status: 200, body: body)
+        result = case operation
+        when :autorizar then client.autorizar(signed_nfe)
+        when :cancelar then fix_round_cancelar
+        when :inutilizar then fix_round_inutilizar
+        end
+        assert_equal :error, result.status
+        assert_equal code, result.codigo
+        assert_equal "Rejeicao do lote", result.motivo
+        assert_equal 200, result.http_status
+        assert result.retryable?
+        refute_nil result.request_xml
+      end
+    end
+  end
+
+  {
+    autorizar: [AUTH_URL, "NFeAutorizacao4", "retEnviNFe", ["protNFe", "infProt"]],
+    consultar: [CONSULT_URL, "NFeConsultaProtocolo4", "retConsSitNFe", []],
+    cancelar: [EVENT_URL, "NFeRecepcaoEvento4", "retEnvEvento", ["retEvento", "infEvento"]],
+    inutilizar: [INUT_URL, "NFeInutilizacao4", "retInutNFe", ["infInut"]],
+    status: [URL, "NFeStatusServico4", "retConsStatServ", []]
+  }.each do |operation, (url, service, root, wrappers)|
+    [nil, "", "abc", "100extra", "10", "0100", " 100", "１００"].each_with_index do |code, index|
+      define_method("test_#{operation}_cstat_invalido_#{index}_vira_error_sem_codigo_zero") do
+        content = code.nil? ? "" : "<cStat>#{code}</cStat>"
+        content += "<protNFe><infProt><cStat>100</cStat></infProt></protNFe>" if operation == :consultar
+        wrappers.reverse_each { |tag| content = "<#{tag}>#{content}</#{tag}>" }
+        stub_request(:post, url).to_return(status: 200, body: response(service, %(<#{root} xmlns="#{NFE}">#{content}</#{root}>)))
+        result = case operation
+        when :autorizar then client.autorizar(signed_nfe)
+        when :consultar then client.consultar(CHAVE)
+        when :cancelar then fix_round_cancelar
+        when :inutilizar then fix_round_inutilizar
+        when :status then client.status_servico
+        end
+        assert_equal :error, result.status
+        assert_nil result.codigo
+        assert result.retryable?
+        assert_equal 200, result.http_status
+      end
+    end
+  end
+
+  def test_autorizar_chave_diferente_vira_error
+    outra_chave = "53261112345678000195650010000000021123456780"
+    stub_request(:post, AUTH_URL).to_return(status: 200, body: fixture("autorizacao_100", chave: outra_chave))
+    result = client.autorizar(signed_nfe)
+    assert_equal :error, result.status
+    assert_equal "chave da resposta difere da enviada", result.motivo
+    assert result.retryable?
+  end
+
+  [217, 100].each do |code|
+    [:raiz, :protocolo].each do |location|
+      define_method("test_consultar_#{code}_chave_diferente_no_#{location}_vira_error") do
+        outra_chave = "53261112345678000195650010000000021123456780"
+        root_key = (location == :raiz) ? outra_chave : CHAVE
+        protocol_key = (location == :protocolo) ? outra_chave : CHAVE
+        protocol = %(<protNFe><infProt><chNFe>#{protocol_key}</chNFe><cStat>100</cStat><nProt>153260000000001</nProt></infProt></protNFe>)
+        body = response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>#{code}</cStat><chNFe>#{root_key}</chNFe>#{protocol}</retConsSitNFe>))
+        stub_request(:post, CONSULT_URL).to_return(status: 200, body: body)
+        result = client.consultar(CHAVE)
+        assert_equal :error, result.status
+        assert_equal "chave da resposta difere da enviada", result.motivo
+        assert result.retryable?
+      end
+    end
+  end
+
+  def test_consultar_cancelamento_por_substituicao_110112
+    event = %(<procEventoNFe><evento><infEvento><tpEvento>110112</tpEvento></infEvento></evento><retEvento><infEvento><cStat>135</cStat><nProt>153260000000002</nProt></infEvento></retEvento></procEventoNFe>)
+    body = response("NFeConsultaProtocolo4", %(<retConsSitNFe xmlns="#{NFE}"><cStat>100</cStat><chNFe>#{CHAVE}</chNFe>#{event}</retConsSitNFe>))
+    stub_request(:post, CONSULT_URL).to_return(status: 200, body: body)
+    result = client.consultar(CHAVE)
+    assert_equal :canceled, result.status
+    assert_equal "153260000000002", result.protocolo
+  end
+
+  def test_cancelar_218_vira_duplicate_para_consultar
+    body = response("NFeRecepcaoEvento4", %(<retEnvEvento xmlns="#{NFE}"><cStat>128</cStat><retEvento><infEvento><cStat>218</cStat><xMotivo>NF-e ja cancelada</xMotivo></infEvento></retEvento></retEnvEvento>))
+    stub_request(:post, EVENT_URL).to_return(status: 200, body: body)
+    result = fix_round_cancelar
+    assert_equal :duplicate, result.status
+    assert_equal 218, result.codigo
+    refute result.retryable?
+  end
 end

@@ -359,7 +359,7 @@ Consultado em 26/11/2026.
 
 Em 27/11/2026, consultas aos cinco WSDLs de homologação (URLs da tabela abaixo + `?wsdl`),
 usando `curl --cacert lib/nfce/ca/icp_brasil.pem`, retornaram HTTP 403 sem certificado de cliente.
-Não foi usado certificado real, nem executado `script/homologacao` contra a SVRS.
+Nessa conferência inicial, não foi usado certificado real nem executado `script/homologacao` contra a SVRS.
 
 Confirmação alternativa no código-fonte do `nfephp-org/sped-nfe`, commit
 `bc862a89ad89408d52c741bb0c9bebbfe6daf6aa`:
@@ -378,8 +378,9 @@ Cancelamentos na consulta foram conferidos também no XSD oficial local
 `NFe/leiauteConsSitNFe_v4.00.xsd`: `retConsSitNFe` pode conter `retCancNFe/infCanc`
 e `procEventoNFe` (com `evento` e `retEvento`).
 
-**Estado:** contrato SOAP confirmado por fonte alternativa; status 107 com certificado real
-pendente de execução pelo orquestrador.
+Em 27/11/2026, o controlador executou `script/homologacao status` contra a SVRS homologação com um A1 real e obteve cStat 107 "Servico em Operacao".
+
+**Estado:** contrato SOAP confirmado por fonte alternativa; status 107 com certificado real confirmado pelo controlador.
 
 ## Outras regras achadas na pesquisa (para os Tasks 3 a 6)
 

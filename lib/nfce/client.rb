@@ -34,8 +34,7 @@ module Nfce
       }
     }.transform_values { |routes| routes.transform_values(&:freeze).freeze }.freeze
     NETWORK_ERRORS = [Timeout::Error, SocketError, OpenSSL::SSL::SSLError, IOError, EOFError,
-      Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::ENETUNREACH, Errno::EHOSTUNREACH,
-      Errno::ETIMEDOUT, Errno::EPIPE, Net::HTTPBadResponse, Net::ProtocolError].freeze
+      SystemCallError, Net::HTTPBadResponse, Net::ProtocolError].freeze
 
     def initialize(certificado:, ambiente: :homologacao, open_timeout: 5, read_timeout: 20)
       @routes = ENDPOINTS.fetch(ambiente) { raise ArgumentError, "Ambiente inválido" }
@@ -54,7 +53,8 @@ module Nfce
       root = Soap.find(doc, "retConsStatServ")
       return invalid_response(xml) unless root
 
-      code = Soap.text(root, "cStat").to_i
+      code = response_code(root)
+      return invalid_response(xml) unless code
       Result.new(status: (code == 107) ? :ok : :error, codigo: code, motivo: Soap.text(root, "xMotivo"), request_xml: xml, http_status: 200)
     end
 
@@ -73,9 +73,11 @@ module Nfce
       root = Soap.find(doc, "retEnviNFe")
       protocol = Soap.find(root, "protNFe")
       info = Soap.find(protocol, "infProt")
-      return invalid_response(xml) unless info
+      return invalid_response(xml, root) unless info
+      return error_result(xml, "chave da resposta difere da enviada", 200) if response_key_mismatch?(info, chave)
 
-      code = Soap.text(info, "cStat").to_i
+      code = response_code(info)
+      return invalid_response(xml) unless code
       attrs = {codigo: code, motivo: Soap.text(info, "xMotivo"), chave: chave, request_xml: xml, http_status: 200}
       case code
       when 100
@@ -97,8 +99,10 @@ module Nfce
 
       root = Soap.find(doc, "retConsSitNFe")
       return invalid_response(xml) unless root
+      return error_result(xml, "chave da resposta difere da enviada", 200) if response_key_mismatch?(root, chave)
 
-      code = Soap.text(root, "cStat").to_i
+      code = response_code(root)
+      return invalid_response(xml) unless code
       attrs = {codigo: code, motivo: Soap.text(root, "xMotivo"), chave: chave, request_xml: xml, http_status: 200}
       return Result.new(**attrs, status: :not_found) if code == 217
 
@@ -129,8 +133,9 @@ module Nfce
 
       root = Soap.find(doc, "retEnvEvento")
       info = Soap.find(Soap.find(root, "retEvento"), "infEvento")
-      return invalid_response(xml) unless info
-      code = Soap.text(info, "cStat").to_i
+      return invalid_response(xml, root) unless info
+      code = response_code(info)
+      return invalid_response(xml) unless code
       attrs = {codigo: code, motivo: Soap.text(info, "xMotivo"), chave: chave, request_xml: xml, http_status: 200}
       case code
       when 135, 155
@@ -138,7 +143,7 @@ module Nfce
         event = Soap.find(Nokogiri::XML(xml), "evento")
         proc = %(<procEventoNFe xmlns="#{Soap::NFE}" versao="1.00">#{Soap.fragment(event)}#{Soap.fragment(response_event)}</procEventoNFe>)
         Result.new(**attrs, status: :canceled, protocolo: Soap.text(info, "nProt"), xml: proc)
-      when 573 then Result.new(**attrs, status: :duplicate)
+      when 218, 573 then Result.new(**attrs, status: :duplicate)
       else Result.new(**attrs, status: :rejected)
       end
     end
@@ -150,9 +155,11 @@ module Nfce
       doc, failure = perform(:inutilizacao, xml)
       return failure if failure
 
-      info = Soap.find(Soap.find(doc, "retInutNFe"), "infInut")
-      return invalid_response(xml) unless info
-      code = Soap.text(info, "cStat").to_i
+      root = Soap.find(doc, "retInutNFe")
+      info = Soap.find(root, "infInut")
+      return invalid_response(xml, root) unless info
+      code = response_code(info)
+      return invalid_response(xml) unless code
       status = case code
       when 102, 256, 563 then :inutilized
       when 241 then :number_in_use
@@ -183,7 +190,7 @@ module Nfce
       request = Net::HTTP::Post.new(uri, "Content-Type" => %(application/soap+xml; charset=utf-8; action="#{action}"))
       request.body = Soap.envelope(xml, service)
       response = http.request(request)
-      code = response.code.to_i
+      code = Integer(response.code, 10)
       return [nil, error_result(xml, "HTTP #{code}", code)] unless code == 200
 
       doc = Soap.parse(response.body.to_s)
@@ -202,8 +209,17 @@ module Nfce
       Net::HTTP.new(uri.host, uri.port)
     end
 
-    def invalid_response(xml)
-      error_result(xml, "Resposta SOAP incompleta", 200)
+    def invalid_response(xml, root = nil)
+      Result.new(status: :error, codigo: response_code(root), motivo: Soap.text(root, "xMotivo") || "Resposta SOAP incompleta", request_xml: xml, http_status: 200)
+    end
+
+    def response_code(node)
+      value = node&.at_xpath("./*[local-name()='cStat']")&.text
+      Integer(value, 10) if value&.match?(/\A[0-9]{3}\z/)
+    end
+
+    def response_key_mismatch?(node, chave)
+      node.xpath(".//*[local-name()='chNFe']").any? { |key| key.text != chave.to_s }
     end
 
     def nfe_proc(nfe, protocol)
@@ -221,7 +237,7 @@ module Nfce
       return direct if direct && Soap.text(Soap.find(direct, "infCanc"), "cStat") == "101"
 
       root.xpath(".//*[local-name()='procEventoNFe']").find do |event|
-        Soap.text(event, "tpEvento") == "110111" && %w[135 155].include?(Soap.text(Soap.find(event, "retEvento"), "cStat"))
+        %w[110111 110112].include?(Soap.text(event, "tpEvento")) && %w[135 155].include?(Soap.text(Soap.find(event, "retEvento"), "cStat"))
       end
     end
   end

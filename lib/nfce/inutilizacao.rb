@@ -9,11 +9,12 @@ module Nfce
       just = justificativa.to_s.tr("‘’“”", %q(''"")).gsub(/[–—]/, "-").gsub(/[[:space:]]+/, " ").strip
       raise ArgumentError, "Justificativa deve ter de 15 a 255 caracteres" unless just.length.between?(15, 255)
       raise ArgumentError, "CNPJ inválido" unless cnpj.to_s.match?(/\A[0-9A-Z]{12}\d{2}\z/)
-      year = Integer(ano) % 100
-      first = Integer(numero_inicial)
-      last = Integer(numero_final)
+      year = Integer(ano.to_s, 10) % 100
+      first = Integer(numero_inicial.to_s, 10)
+      last = Integer(numero_final.to_s, 10)
+      series = Integer(serie.to_s, 10)
       raise ArgumentError, "Faixa inválida" unless first.positive? && last >= first
-      id = format("ID53%02d%s65%03d%09d%09d", year, cnpj, Integer(serie), first, last)
+      id = format("ID53%02d%s65%03d%09d%09d", year, cnpj, series, first, last)
       Nokogiri::XML::Builder.new do |xml|
         xml.inutNFe(xmlns: Soap::NFE, versao: "4.00") do
           xml.infInut(Id: id) do
@@ -23,7 +24,7 @@ module Nfce
             xml.ano format("%02d", year)
             xml.CNPJ cnpj
             xml.mod "65"
-            xml.serie Integer(serie)
+            xml.serie series
             xml.nNFIni first
             xml.nNFFin last
             xml.xJust just
