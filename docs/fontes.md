@@ -75,9 +75,17 @@ Para referência, a versão 2 (com CSC), que continua aceita:
   `https?://.*\?p=<chave com tpEmis 1, 3 ou 4>\|[3]\|[1-2]` (v3 on-line).
 - Consultado em 26/11/2026.
 
-**Estado:** confirmado com ressalva. A NT é nacional e não achamos aviso específico da SVRS/DF sobre a v3. Se o primeiro
-envio em homologação voltar com 407, cair para a v2 (o CSC do DF se pede na área restrita da Receita do DF; o manual
-6.0, item 4.6, descreve o fornecimento do CSC).
+**Inconsistência na própria NT 2025.001 v1.03:** o histórico de versões diz que a v1.01 "Removida RV ZX02-220,
+considerando que todas as UF irão disponibilizar o layout do qrCode v3", mas a tabela de regras de validação da mesma
+v1.03 (grupo ZX, item 03.3) **ainda traz a ZX02-220**: "Se QR Code versão 3 e UF não aceita esta versão — Obs.: Parâmetro
+por UF, enquanto todas as UF não migrarem para o leiaute do qrCode versão 3", Obrig., rejeição 407 "NFC-e com qrCode na
+versão 3". Ou seja, pela tabela a SEFAZ ainda pode recusar a v3 por UF.
+
+**Estado:** confirmado com ressalva. O formato da v3 e a dispensa do CSC estão confirmados na NT e no manual 6.0, mas
+**a aceitação da v3 pelo DF (na SVRS) não está confirmada diretamente**: não achamos aviso da SVRS nem da Receita do DF,
+e a NT se contradiz sobre a ZX02-220 (acima). Plano mantido: emitir com a v3; se o primeiro envio em homologação voltar
+com **407**, cair para a v2 com CSC (o CSC do DF se pede na área restrita da Receita do DF; o manual 6.0, item 4.6,
+descreve o fornecimento do CSC).
 
 ## 3. URL do QR Code e `urlChave` do DF
 
@@ -126,7 +134,8 @@ fora de prazo (155).
 **Fontes:** Portaria SEEC/DF nº 387/2019, art. 7º, caput e § 1º (texto compilado no SINJ-DF, link acima); MOC 7.0 Visão
 Geral, item 5.9.4: "No caso do Evento de Cancelamento para a NFC-e, o pedido de cancelamento fora do prazo é rejeitado
 com o código de erro 501". Consultado em 26/11/2026.
-**Estado:** confirmado. A regra técnica do MOC (2P12-14) usa 24 h "considerando a exceção de prazo definida em
+**Estado:** confirmado na legislação do DF (Portaria 387/2019 art. 7º); não confirmado na parametrização da SVRS. A
+regra técnica do MOC (2P12-14) usa 24 h "considerando a exceção de prazo definida em
 legislação estadual"; não sabemos se a SVRS parametrizou 30 min para o DF, então **a gema/app bloqueia por conta própria
 depois de 30 min** em vez de confiar na rejeição.
 
@@ -138,7 +147,9 @@ depois de 30 min** em vez de confiar na rejeição.
 NT 2018.005 v1.52, item 3.8, PR08 `dhRecbto`: "data e hora do processamento"; MOC 7.0 Visão Geral, item 5.9.4: "Será
 observada uma tolerância na comparação do horário informado no evento e o horário da autorização da Nota Fiscal".
 Consultado em 26/11/2026.
-**Estado:** confirmado.
+**Estado:** a portaria diz "momento em que foi concedida a Autorização de Uso" (confirmado). Associar esse momento ao
+`dhRecbto` do `protNFe` é **leitura nossa**: nenhuma fonte diz isso com essas palavras. A base é que o `dhRecbto` é a
+data e hora do processamento que gerou o protocolo de autorização e é o horário que o MOC compara com o do evento.
 
 ## 7. Valor a partir do qual o CPF/CNPJ do consumidor é obrigatório
 
