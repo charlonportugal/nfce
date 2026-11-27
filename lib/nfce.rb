@@ -7,3 +7,8 @@ end
 require_relative "nfce/error"
 require_relative "nfce/certificado"
 require_relative "nfce/schema"
+
+require_relative "nfce/chave"
+require_relative "nfce/valores"
+require_relative "nfce/inscricao_estadual"
+require_relative "nfce/nota"

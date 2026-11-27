@@ -1,4 +1,4 @@
-require "test_helper"
+require_relative "test_helper"
 
 class TlsTest < Minitest::Test
   def test_ca_file_tem_raiz_icp_brasil_v10

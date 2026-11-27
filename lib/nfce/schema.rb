@@ -1,8 +1,9 @@
+require_relative "error"
 require "nokogiri"
 
 module Nfce
   module Schema
-    class Invalid < StandardError
+    class Invalid < Error
       attr_reader :errors
 
       def initialize(errors)

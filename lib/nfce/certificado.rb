@@ -1,8 +1,9 @@
+require_relative "error"
 require "openssl"
 
 module Nfce
   class Certificado
-    class Invalid < StandardError; end
+    class Invalid < Error; end
 
     attr_reader :certificate, :key
 
