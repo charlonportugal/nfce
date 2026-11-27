@@ -90,8 +90,10 @@ class DanfceTest < Minitest::Test
   end
 
   def test_qrcode_presente
-    pdf = render
-    url = Nokogiri::XML(fixture("nfeproc_autorizada.xml")).at_xpath("//*[local-name()='qrCode']").text
+    danfce = Nfce::Danfce.new(fixture("nfeproc_autorizada.xml"))
+    url = "http://www.fazenda.df.gov.br/nfce/qrcode?p=53261112345678000195650010000012341481516232|3|1"
+    assert_equal url, danfce.qr_code_url
+    pdf = danfce.render
     modulos = RQRCode::QRCode.new(url, level: :m).modules
     corridas = modulos.sum { |linha| linha.chunk_while { |a, b| a == b }.count(&:first) }
     receptor = RectangleReceiver.new
@@ -109,5 +111,49 @@ class DanfceTest < Minitest::Test
   def test_rejeita_xml_sem_protocolo
     xml = fixture("nfeproc_autorizada.xml").sub(%r{<protNFe.*</protNFe>}m, "")
     assert_raises(Nfce::Error) { Nfce::Danfce.new(xml) }
+  end
+
+  def test_aceita_so_protocolo_autorizado
+    xml = fixture("nfeproc_autorizada.xml")
+    %w[110 301 302 204].each do |status|
+      erro = assert_raises(Nfce::Error) { Nfce::Danfce.new(xml.sub("<cStat>100</cStat>", "<cStat>#{status}</cStat>")) }
+      assert_includes erro.message, status
+    end
+    assert_raises(Nfce::Error) { Nfce::Danfce.new(xml.sub("<cStat>100</cStat>", "")) }
+    assert_includes texto(Nfce::Danfce.new(xml.sub("<cStat>100</cStat>", "<cStat>150</cStat>")).render), "Protocolo de autorização"
+  end
+
+  def test_rejeita_campos_obrigatorios_ausentes_ou_invalidos
+    xml = fixture("nfeproc_autorizada.xml")
+    [
+      xml.sub(/ Id="NFe\d{44}"/, ""),
+      xml.sub(/ Id="NFe\d{44}"/, ' Id="NFe123"'),
+      xml.sub(%r{<nNF>\d+</nNF>}, ""),
+      xml.sub(%r{<serie>\d+</serie>}, ""),
+      xml.sub(%r{<dhEmi>[^<]+</dhEmi>}, ""),
+      xml.sub(%r{<dhEmi>[^<]+</dhEmi>}, "<dhEmi>ontem</dhEmi>"),
+      xml.sub(%r{<dhRecbto>[^<]+</dhRecbto>}, "<dhRecbto>2026-13-45</dhRecbto>"),
+      xml.sub(%r{<dhRecbto>[^<]+</dhRecbto>}, ""),
+      "<nfeProc"
+    ].each do |quebrado|
+      assert_raises(Nfce::Error) { Nfce::Danfce.new(quebrado) }
+    end
+    assert_raises(Nfce::Error) { Nfce::Danfce.new(xml.sub("<vPag>200.00</vPag>", "<vPag>abc</vPag>")).render }
+  end
+
+  def test_forma_de_pagamento_sem_rotulo_confirmado_usa_xpag_ou_outros
+    xml = fixture("nfeproc_autorizada.xml")
+      .sub("<tPag>17</tPag>", "<tPag>05</tPag><xPag>Crediário da casa</xPag>")
+      .sub("<tPag>01</tPag>", "<tPag>02</tPag>")
+    texto = texto(Nfce::Danfce.new(xml).render)
+    assert_includes texto, "Crediário da casa 200,00"
+    assert_includes texto, "Outros 150,00"
+    refute_includes texto, "Cheque"
+  end
+
+  def test_caracteres_especiais_saem_literais
+    xml = fixture("nfeproc_autorizada.xml")
+      .sub("<xProd>Queijo minas frescal</xProd>", "<xProd>A &amp; B &lt;b&gt;neg&lt;/b&gt; &lt;i&gt;x ç</xProd>")
+    assert_includes texto(Nfce::Danfce.new(xml).render), "000456 A & B <b>neg</b> <i>x ç"
   end
 end

@@ -22,13 +22,9 @@ module Nfce
     QR_CONTEUDO = 26 * MM
     QR_MARGEM = QR_CONTEUDO / 8 # quiet zone: 10% of the total side (manual 3.4)
     HOMOLOGACAO = "EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO –\nSEM VALOR FISCAL"
-    FORMAS_PAGAMENTO = {
-      "01" => "Dinheiro", "02" => "Cheque", "03" => "Cartão de crédito", "04" => "Cartão de débito",
-      "05" => "Crédito loja", "10" => "Vale alimentação", "11" => "Vale refeição", "12" => "Vale presente",
-      "13" => "Vale combustível", "15" => "Boleto bancário", "16" => "Depósito bancário", "17" => "Pix",
-      "18" => "Transferência bancária", "19" => "Programa de fidelidade", "20" => "Pix", "21" => "Crédito em loja",
-      "22" => "Pagamento eletrônico", "90" => "Sem pagamento"
-    }.freeze
+    # Only the tPag codes confirmed in the official tables; any other prints xPag or "Outros".
+    FORMAS_PAGAMENTO = {"01" => "Dinheiro", "03" => "Cartão de crédito", "04" => "Cartão de débito", "17" => "Pix"}.freeze
+    AUTORIZADA = %w[100 150].freeze
 
     def initialize(xml_nfeproc)
       doc = Nokogiri::XML(xml_nfeproc) { |config| config.strict.nonet }
@@ -36,11 +32,24 @@ module Nfce
       @supl = doc.at_xpath("//n:NFe/n:infNFeSupl", NS)
       @prot = doc.at_xpath("//n:protNFe/n:infProt", NS)
       raise Error, "infNFe ausente" unless @nfe
-      raise Error, "infNFeSupl (QR Code) ausente" unless @supl && texto(@supl, "n:qrCode")
+      raise Error, "Id da NFC-e inválido" unless @nfe["Id"]&.match?(/\ANFe\d{44}\z/)
+      raise Error, "CNPJ do emitente inválido" unless texto(@nfe, "n:emit/n:CNPJ")&.match?(/\A\d{14}\z/)
+      %w[nNF serie].each do |campo|
+        raise Error, "ide/#{campo} ausente ou inválido" unless texto(@nfe, "n:ide/n:#{campo}")&.match?(/\A\d+\z/)
+      end
+      raise Error, "total/ICMSTot ausente" unless @nfe.at_xpath("n:total/n:ICMSTot", NS)
+      raise Error, "infNFeSupl (QR Code) ausente" unless @supl && qr_code_url
       raise Error, "protNFe ausente: o DANFE NFC-e precisa da NFC-e autorizada" unless @prot && texto(@prot, "n:nProt")
+      status = texto(@prot, "n:cStat")
+      raise Error, "NFC-e não autorizada (cStat #{status || "ausente"})" unless AUTORIZADA.include?(status)
+      @emitida_em = hora_local(@nfe, "n:ide/n:dhEmi")
+      @autorizada_em = hora_local(@prot, "n:dhRecbto")
     rescue Nokogiri::XML::SyntaxError => error
       raise Error, "XML inválido: #{error.message}"
     end
+
+    # The exact text encoded in the printed QR Code (infNFeSupl/qrCode).
+    def qr_code_url = texto(@supl, "n:qrCode")
 
     def render
       rascunho = documento(100_000)
@@ -76,7 +85,7 @@ module Nfce
       consumidor
       identificacao
       mensagem_fiscal
-      qr_code
+      desenhar_qr_code
       mensagem_contribuinte
     end
 
@@ -179,11 +188,11 @@ module Nfce
       @pdf.formatted_text [
         {text: "NFC-e nº #{texto(ide, "n:nNF").rjust(9, "0")}  ", styles: [:bold]},
         {text: "Série #{texto(ide, "n:serie").rjust(3, "0")}  ", styles: [:bold]},
-        {text: data_hora(texto(ide, "n:dhEmi"))}
+        {text: data_hora(@emitida_em)}
       ], align: :center
       @pdf.formatted_text [{text: "Protocolo de autorização: ", styles: [:bold]}, {text: texto(@prot, "n:nProt")}],
         align: :center
-      @pdf.formatted_text [{text: "Data de autorização: ", styles: [:bold]}, {text: data_hora(texto(@prot, "n:dhRecbto"))}],
+      @pdf.formatted_text [{text: "Data de autorização: ", styles: [:bold]}, {text: data_hora(@autorizada_em)}],
         align: :center
     end
 
@@ -198,8 +207,8 @@ module Nfce
     end
 
     # Divisão V, centered (figure 1B of the manual).
-    def qr_code
-      modulos = RQRCode::QRCode.new(texto(@supl, "n:qrCode"), level: :m).modules
+    def desenhar_qr_code
+      modulos = RQRCode::QRCode.new(qr_code_url, level: :m).modules
       unidade = QR_CONTEUDO / modulos.size
       esquerda = (@pdf.bounds.width - QR_CONTEUDO) / 2
       @pdf.move_down QR_MARGEM
@@ -253,7 +262,13 @@ module Nfce
 
     def texto(no, xpath) = no.at_xpath(xpath, NS)&.text&.strip&.then { |t| t.empty? ? nil : t }
 
-    def valor(no, xpath) = BigDecimal(texto(no, xpath) || "0")
+    def valor(no, xpath) = numero(texto(no, xpath) || "0")
+
+    def numero(texto)
+      BigDecimal(texto.to_s)
+    rescue ArgumentError
+      raise Error, "valor numérico inválido: #{texto.inspect}"
+    end
 
     def endereco(ender)
       rua = [texto(ender, "n:xLgr"), texto(ender, "n:nro"), texto(ender, "n:xCpl"), texto(ender, "n:xBairro")]
@@ -267,19 +282,22 @@ module Nfce
     def cpf(d) = "#{d[0, 3]}.#{d[3, 3]}.#{d[6, 3]}-#{d[9, 2]}"
 
     # DF has no daylight saving time: local time is always UTC-3.
-    def data_hora(iso) = Time.iso8601(iso).getlocal("-03:00").strftime("%d/%m/%Y %H:%M:%S")
-
-    def dinheiro(valor) = decimal(BigDecimal(valor.to_s), 2)
-
-    def unitario(valor)
-      casas = BigDecimal(valor).to_s("F").split(".").last.sub(/0+\z/, "").size
-      decimal(BigDecimal(valor), [casas, 2].max)
+    def hora_local(no, xpath)
+      iso = texto(no, xpath)
+      Time.iso8601(iso.to_s).getlocal("-03:00")
+    rescue ArgumentError
+      raise Error, "#{xpath.gsub("n:", "")} ausente ou inválido: #{iso.inspect}"
     end
 
-    def quantidade(valor)
-      casas = BigDecimal(valor).to_s("F").split(".").last.sub(/0+\z/, "").size
-      decimal(BigDecimal(valor), casas)
-    end
+    def data_hora(hora) = hora.strftime("%d/%m/%Y %H:%M:%S")
+
+    def dinheiro(valor) = decimal(numero(valor), 2)
+
+    def unitario(valor) = decimal(numero(valor), [casas(valor), 2].max)
+
+    def quantidade(valor) = decimal(numero(valor), casas(valor))
+
+    def casas(valor) = numero(valor).to_s("F").split(".").last.sub(/0+\z/, "").size
 
     def decimal(numero, casas)
       inteiro, fracao = numero.round(casas, BigDecimal::ROUND_HALF_UP).to_s("F").split(".")
