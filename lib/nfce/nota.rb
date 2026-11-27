@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require_relative "error"
 require_relative "version"
 require_relative "chave"
@@ -33,7 +35,7 @@ module Nfce
       @ambiente = ambiente
       @emitente = emitente.dup
       @serie, @numero = serie, numero
-      @emitida_em = emitida_em.getlocal("-03:00")
+      @emitida_em = emitida_em.to_time.getlocal("-03:00")
       @itens = itens.map(&:dup)
       @pagamentos = pagamentos.map(&:dup)
       @comprador = comprador&.dup
@@ -41,6 +43,8 @@ module Nfce
       @ver_proc = ver_proc
       @tp_emis = tp_emis
       @erros = []
+      preparar_emitente
+      preparar_responsavel_tecnico
       validar_cabecalho
       preparar_itens
       preparar_valores(desconto, percentual_tributos)
@@ -54,6 +58,9 @@ module Nfce
         raise Invalid.new(["Código numérico deve ter 8 dígitos"])
       end
       @codigo_numerico = @codigo_numerico.to_s
+      if @codigo_numerico == @numero.to_s.rjust(8, "0")
+        raise Invalid.new(["Código numérico deve ser diferente do número da nota"])
+      end
       @chave = Chave.gerar(cuf: 53, emitida_em: @emitida_em, cnpj: @emitente[:cnpj], modelo: 65,
         serie: serie, numero: numero, tp_emis: tp_emis, codigo_numerico: @codigo_numerico)
     end
@@ -90,11 +97,64 @@ module Nfce
       BigDecimal(0)
     end
 
+    # TString in tiposBasico_v4.00.xsd preserves spaces and accepts ! through ÿ.
+    def normalizar_texto(valor)
+      valor.to_s.tr("‘’“”", %q(''"")).gsub(/[–—]/, "-").gsub(/[[:space:]]+/, " ").strip
+    end
+
+    def preparar_texto(dados, campo, nome, minimo, maximo, opcional: false)
+      return if opcional && dados[campo].nil?
+      texto = dados[campo] = normalizar_texto(dados[campo])
+      unless (minimo..maximo).cover?(texto.length)
+        @erros << "#{nome} deve ter de #{minimo} a #{maximo} caracteres"
+      end
+      unless texto.empty? || texto.match?(/\A[!-ÿ](?:[ -ÿ]*[!-ÿ])?\z/)
+        @erros << "#{nome} contém caracteres não permitidos"
+      end
+    end
+
+    def preparar_digitos(dados, campo, nome, minimo, maximo = minimo, opcional: false, pontuacao: false)
+      return if opcional && dados[campo].nil?
+      texto = normalizar_texto(dados[campo])
+      texto = texto.delete(". -") if pontuacao
+      dados[campo] = texto
+      unless texto.match?(/\A[0-9]{#{minimo},#{maximo}}\z/)
+        tamanho = (minimo == maximo) ? minimo.to_s : "de #{minimo} a #{maximo}"
+        @erros << "#{nome} deve ter #{tamanho} dígitos"
+      end
+    end
+
+    def preparar_emitente
+      {razao_social: ["Razão social", 2], nome_fantasia: ["Nome fantasia", 1],
+       logradouro: ["Logradouro", 2], numero: ["Número", 1],
+       complemento: ["Complemento", 1], bairro: ["Bairro", 2]}.each do |campo, (nome, minimo)|
+        preparar_texto(@emitente, campo, "#{nome} do emitente", minimo, 60,
+          opcional: [:nome_fantasia, :complemento].include?(campo))
+      end
+      preparar_digitos(@emitente, :cnpj, "CNPJ do emitente", 14)
+      @emitente[:ie] = normalizar_texto(@emitente[:ie])
+      preparar_digitos(@emitente, :cep, "CEP do emitente", 8, pontuacao: true)
+      preparar_digitos(@emitente, :telefone, "Telefone do emitente", 6, 14, opcional: true)
+    end
+
+    def preparar_responsavel_tecnico
+      return unless @resp_tec
+      preparar_digitos(@resp_tec, :cnpj, "CNPJ do responsável técnico", 14)
+      preparar_texto(@resp_tec, :contato, "Contato do responsável técnico", 2, 60)
+      preparar_texto(@resp_tec, :email, "Email do responsável técnico", 6, 60)
+      preparar_digitos(@resp_tec, :fone, "Telefone do responsável técnico", 6, 14)
+    end
+
+    def valor_monetario(valor, nome)
+      v = decimal(valor, nome)
+      @erros << "#{nome} deve ter até 2 casas decimais" if v != v.round(2)
+      Valores.dinheiro(v)
+    end
+
     def validar_cabecalho
       @erros << "Ambiente deve ser homologacao ou producao" unless [:homologacao, :producao].include?(@ambiente)
       @erros << "Inscrição estadual do emitente inválida" unless InscricaoEstadual.valida?(@emitente[:ie])
       @erros << "CRT deve ser 1" unless @emitente.fetch(:crt, 1).to_s == "1"
-      @erros << "CNPJ do emitente deve ter 14 dígitos" unless @emitente[:cnpj].to_s.match?(/\A\d{14}\z/)
       @erros << "Série deve estar entre 0 e 889" unless @serie.to_s.match?(/\A\d{1,3}\z/) && @serie.to_i <= 889
       @erros << "Número deve estar entre 1 e 999999999" unless @numero.to_s.match?(/\A[1-9]\d{0,8}\z/)
       @erros << "Tipo de emissão suportado: 1" unless @tp_emis == 1
@@ -130,10 +190,15 @@ module Nfce
         @erros << "#{nome}: valor unitário deve ter até 10 casas decimais" if item[:valor_unitario] != item[:valor_unitario].round(10)
         @erros << "#{nome}: origem deve ser de 0 a 8" unless item.fetch(:origem, "0").to_s.match?(/\A[0-8]\z/)
         {descricao: ["descrição", 120], codigo: ["código", 60], unidade: ["unidade", 6]}.each do |campo, (rotulo, limite)|
-          @erros << "#{nome}: #{rotulo} deve ter de 1 a #{limite} caracteres" unless (1..limite).cover?(item[campo].to_s.strip.length)
+          preparar_texto(item, campo, "#{nome}: #{rotulo}", 1, limite)
+        end
+        gtin = normalizar_texto(item[:gtin])
+        item[:gtin] = gtin.empty? ? nil : gtin
+        if item[:gtin] && !gtin.match?(/\A(?:[0-9]{8}|[0-9]{12,14})\z/)
+          @erros << "#{nome}: GTIN deve ter 8, 12, 13 ou 14 dígitos"
         end
         item[:v_prod] = Valores.produto(item[:quantidade], item[:valor_unitario])
-        item[:v_desc] = Valores.dinheiro(decimal(item[:desconto] || "0", "#{nome}: desconto"))
+        item[:v_desc] = valor_monetario(item[:desconto] || "0", "#{nome}: desconto")
       end
     end
 
@@ -141,7 +206,8 @@ module Nfce
       @v_prod = @itens.sum(BigDecimal(0)) { |i| i[:v_prod] }
       por_linha = @itens.any? { |i| !i[:desconto].nil? }
       soma = @itens.sum(BigDecimal(0)) { |i| i[:v_desc] }
-      @v_desc = desconto.nil? ? soma : Valores.dinheiro(decimal(desconto, "Desconto"))
+      desconto_nota = desconto.nil? ? nil : Valores.dinheiro(decimal(desconto, "Desconto"))
+      @v_desc = (desconto_nota.nil? || (por_linha && desconto_nota.zero?)) ? soma : desconto_nota
       @erros << "Desconto da nota difere da soma dos itens" if por_linha && @v_desc != soma
       @erros << "Desconto maior que o valor dos produtos" if @v_desc > @v_prod
       unless por_linha || @v_desc > @v_prod || @itens.empty?
@@ -160,10 +226,14 @@ module Nfce
       @erros << "Nota deve ter de 1 a 100 pagamentos" unless (1..100).cover?(@pagamentos.size)
       @pagamentos.each_with_index do |p, i|
         @erros << "Pagamento #{i + 1}: forma inválida" unless FORMAS.key?(p[:forma])
-        if p[:forma] == :outros && !(2..60).cover?(p[:descricao].to_s.strip.length)
-          @erros << "Descrição do pagamento deve ter de 2 a 60 caracteres"
+        if p[:forma] == :outros
+          preparar_texto(p, :descricao, "Pagamento #{i + 1}: descrição", 2, 60)
+          unless (2..60).cover?(p[:descricao].length)
+            @erros << "Descrição do pagamento deve ter de 2 a 60 caracteres"
+          end
         end
-        p[:valor] = Valores.dinheiro(decimal(p[:valor], "Pagamento #{i + 1}"))
+        p[:valor] = valor_monetario(p[:valor], "Pagamento #{i + 1}: valor")
+        @erros << "Pagamento #{i + 1}: valor deve ser maior que zero" unless p[:valor] > 0
       end
       pago = @pagamentos.sum(BigDecimal(0)) { |p| p[:valor] }
       dinheiro = @pagamentos.select { |p| p[:forma] == :dinheiro }.sum(BigDecimal(0)) { |p| p[:valor] }
@@ -181,11 +251,6 @@ module Nfce
 
     def tags(xml, valores)
       valores.each { |k, v| xml.send(k, v) unless v.nil? }
-    end
-
-    def dinheiro(v)
-      inteiro, fracao = v.to_s("F").split(".")
-      "#{inteiro}.#{(fracao || "").ljust(2, "0")}"
     end
 
     def escrever_ide(xml)
@@ -221,13 +286,13 @@ module Nfce
           tags(xml, cProd: item[:codigo], cEAN: item[:gtin] || "SEM GTIN", xProd: (i.zero? && @ambiente == :homologacao) ? HOMOLOGACAO_PRODUTO : item[:descricao], NCM: item[:ncm])
           xml.CEST item[:cest] if item[:cest]
           tags(xml, CFOP: item[:cfop], uCom: item[:unidade], qCom: Valores.quantidade(item[:quantidade]),
-            vUnCom: Valores.unitario(item[:valor_unitario]), vProd: dinheiro(item[:v_prod]), cEANTrib: item[:gtin] || "SEM GTIN",
+            vUnCom: Valores.unitario(item[:valor_unitario]), vProd: Valores.formatar_dinheiro(item[:v_prod]), cEANTrib: item[:gtin] || "SEM GTIN",
             uTrib: item[:unidade], qTrib: Valores.quantidade(item[:quantidade]), vUnTrib: Valores.unitario(item[:valor_unitario]))
-          xml.vDesc dinheiro(item[:v_desc]) if item[:v_desc] > 0
+          xml.vDesc Valores.formatar_dinheiro(item[:v_desc]) if item[:v_desc] > 0
           xml.indTot "1"
         end
         xml.imposto do
-          xml.vTotTrib dinheiro(item[:v_trib]) if item[:v_trib]
+          xml.vTotTrib Valores.formatar_dinheiro(item[:v_trib]) if item[:v_trib]
           xml.ICMS do
             xml.send("ICMSSN#{item[:csosn]}") { tags(xml, orig: item.fetch(:origem, "0"), CSOSN: item[:csosn]) }
           end
@@ -239,7 +304,7 @@ module Nfce
       xml.total do
         xml.ICMSTot do
           %w[vBC vICMS vICMSDeson vFCP vBCST vST vFCPST vFCPSTRet].each { |n| xml.send(n, "0.00") }
-          tags(xml, vProd: dinheiro(@v_prod), vFrete: "0.00", vSeg: "0.00", vDesc: dinheiro(@v_desc), vII: "0.00", vIPI: "0.00", vIPIDevol: "0.00", vPIS: "0.00", vCOFINS: "0.00", vOutro: "0.00", vNF: dinheiro(@v_nf), vTotTrib: dinheiro(@v_trib))
+          tags(xml, vProd: Valores.formatar_dinheiro(@v_prod), vFrete: "0.00", vSeg: "0.00", vDesc: Valores.formatar_dinheiro(@v_desc), vII: "0.00", vIPI: "0.00", vIPIDevol: "0.00", vPIS: "0.00", vCOFINS: "0.00", vOutro: "0.00", vNF: Valores.formatar_dinheiro(@v_nf), vTotTrib: Valores.formatar_dinheiro(@v_trib))
         end
       end
     end
@@ -249,12 +314,12 @@ module Nfce
         @pagamentos.each do |p|
           xml.detPag do
             xml.tPag FORMAS.fetch(p[:forma])
-            xml.xPag p[:descricao].strip if p[:forma] == :outros
-            xml.vPag dinheiro(p[:valor])
+            xml.xPag p[:descricao] if p[:forma] == :outros
+            xml.vPag Valores.formatar_dinheiro(p[:valor])
             xml.card { xml.tpIntegra "2" } if [:pix, :credito, :debito].include?(p[:forma])
           end
         end
-        xml.vTroco dinheiro(@v_troco) if @v_troco > 0
+        xml.vTroco Valores.formatar_dinheiro(@v_troco) if @v_troco > 0
       end
     end
   end

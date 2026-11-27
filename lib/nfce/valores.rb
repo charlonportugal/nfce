@@ -11,6 +11,10 @@ module Nfce
       decimal(valor).round(2, BigDecimal::ROUND_HALF_UP)
     end
 
+    def formatar_dinheiro(valor)
+      formatar_casas(dinheiro(valor).to_s("F"), 2, 2)
+    end
+
     def produto(quantidade, valor_unitario)
       dinheiro(decimal(quantidade) * decimal(valor_unitario))
     end

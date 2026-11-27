@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require_relative "nfce/version"
 
 module Nfce

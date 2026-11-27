@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 module NfeValidation
   # Apenas estrutura: nenhum destes nós assina ou autentica a nota.
   def validar_nota(nota)

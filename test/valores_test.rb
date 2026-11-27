@@ -9,6 +9,12 @@ class NfceValoresTest < Minitest::Test
     assert_equal BigDecimal("49.28"), Nfce::Valores.produto("1.235", "39.90")
   end
 
+  def test_formatar_dinheiro_arredonda_e_mantem_duas_casas_para_xml
+    assert_equal "1.01", Nfce::Valores.formatar_dinheiro("1.005")
+    assert_equal "0.00", Nfce::Valores.formatar_dinheiro("0")
+    assert_equal "12.30", Nfce::Valores.formatar_dinheiro(BigDecimal("12.3"))
+  end
+
   def test_quantidade_e_unitario_formatam_para_xml
     assert_equal "1.2350", Nfce::Valores.quantidade("1.235")
     assert_equal "39.90", Nfce::Valores.unitario("39.9")
