@@ -1,6 +1,6 @@
 # nfce
 
-Cliente Ruby da **NFC-e 4.00 (modelo 65)** para empresas do Simples Nacional no Distrito Federal, sem Rails. Monta e valida a nota com os XSDs oficiais, assina com certificado A1, acrescenta o QR Code, conversa com a SVRS e gera o DANFE NFC-e em PDF de 80 mm.
+Cliente Ruby da **NFC-e 4.00 (modelo 65)** e da **NF-e 4.00 (modelo 55)** para empresas do Simples Nacional no Distrito Federal, sem Rails. Monta e valida a nota com os XSDs oficiais, assina com certificado A1, acrescenta o QR Code (NFC-e), conversa com a SVRS e gera o DANFE NFC-e em PDF de 80 mm ou o DANFE A4 da NF-e.
 
 ## Escopo desta versão
 
@@ -17,10 +17,10 @@ As decisões e fontes fiscais estão em [docs/fontes.md](docs/fontes.md).
 Requer Ruby 4.0 ou superior. No `Gemfile`:
 
 ```ruby
-gem "nfce", github: "ptec3000/nfce", tag: "v0.1.1"
+gem "nfce", github: "ptec3000/nfce", tag: "v0.2.0"
 ```
 
-Execute `bundle install`. Use seu próprio certificado A1 e dados de emitente habilitado no ambiente escolhido. A tag `v0.1.1` precisa existir no GitHub para a instalação acima funcionar.
+Execute `bundle install`. Use seu próprio certificado A1 e dados de emitente habilitado no ambiente escolhido. A tag `v0.2.0` precisa existir no GitHub para a instalação acima funcionar.
 
 ## Começo rápido
 
@@ -90,6 +90,41 @@ end
 
 O DANFE só pode ser gerado de um `nfeProc` autorizado (cStat 100 ou 150), com protocolo da mesma chave da nota. Para rejeição **407**, obtenha o CSC no ambiente correto e faça `Nfce::QrCode.anexar(assinado, ambiente: :homologacao, csc: {id: 1, codigo: ENV.fetch("NFCE_CSC")})` antes de autorizar novamente.
 
+## NF-e (modelo 55): venda para empresa no DF
+
+A mesma `Nfce::Nota`, com `modelo: 55` e o destinatário completo no lugar do `comprador`. Esta versão emite só venda dentro do DF (destinatário com código IBGE 5300108), sem frete (`modFrete` 9), com CSOSN 102 ou 500. O XML da NFC-e não muda: `modelo:` vale 65 quando omitido.
+
+```ruby
+nota = Nfce::Nota.new(
+  modelo: 55, ambiente: :homologacao, emitente: emitente, serie: 1, numero: 1, emitida_em: Time.now,
+  destinatario: {
+    documento: "12.ABC.345/01DE-35", # CNPJ numérico ou alfanumérico, ou CPF
+    nome: "Cliente Ltda", indicador_ie: :contribuinte, ie: "0730000100109", # :isento ou :nao_contribuinte, sem ie
+    email: "compras@example.org", logradouro: "SCS Quadra 2", numero: "S/N", complemento: "Bloco C",
+    bairro: "Asa Sul", municipio_ibge: "5300108", uf: "DF", cep: "70302000"
+  },
+  consumidor_final: false, # indFinal; :nao_contribuinte exige true
+  presenca: :presencial,   # indPres: :presencial, :internet, :telefone ou :outros
+  itens: [{codigo: "1", descricao: "Jogo", ncm: "95049090", cfop: "5102", csosn: "102", unidade: "UN",
+           quantidade: "1", valor_unitario: "20.00"}],
+  pagamentos: [{forma: :pix, valor: "20.00"}]
+)
+
+assinado = Nfce::Signer.new(certificado).sign(nota.to_xml, node: "infNFe") # sem QR Code
+cliente = Nfce::Client.new(certificado: certificado, ambiente: :homologacao, modelo: 55) # hosts da NF-e da SVRS
+resultado = cliente.autorizar(assinado)
+File.binwrite("danfe.pdf", Nfce::Danfe.new(resultado.xml).render) if resultado.status == :authorized
+```
+
+Consulta, cancelamento e inutilização são os mesmos métodos, com o cliente de `modelo: 55`. A NF-e tem também a carta de correção (evento 110110), que a NFC-e não tem:
+
+```ruby
+cliente.corrigir(chave: nota.chave, cnpj: emitente[:cnpj], sequencia: 1,
+  correcao: "Complemento do endereço do destinatário: Bloco C, sala 4")
+```
+
+`sequencia` começa em 1 e cresce a cada carta da mesma nota (até 20). Cada carta substitui a anterior, então o texto deve repetir as correções que continuam valendo. `:corrected` traz `protocolo` e o `procEventoNFe` em `xml`; `:duplicate` (573) indica sequência já usada.
+
 ## Resultados e ações do app
 
 Cada método de `Client` devolve um `Nfce::Result`, com `status`, `codigo` (cStat), `motivo`, `chave`, `chave_existente`, `protocolo`, `autorizada_em`, `xml`, `request_xml` e `http_status` conforme a resposta. `retryable?` é verdadeiro apenas quando `status == :error`; essa indicação não dispensa as restrições de retry abaixo.
@@ -100,6 +135,7 @@ Cada método de `Client` devolve um `Nfce::Result`, com `status`, `codigo` (cSta
 | `autorizar(xml)` | `:authorized` (100 ou 150), `:denied` (110, 301 ou 302), `:duplicate` (204), `:rejected`, `:error` | `:authorized`: persistir chave, protocolo e `xml` e só então entregar o DANFE. `:denied`: persistir chave, protocolo e `xml`; a SEFAZ registrou o número, que nunca pode ser inutilizado. `:duplicate`: consultar a mesma chave. `:rejected`: corrigir a causa; em 407 usar QR v2 com CSC; em 539 consultar a chave existente, sem inutilizar. `:error`: consultar a chave antes de eventual reenvio do mesmo XML. |
 | `consultar(chave, xml_enviado: nil)` | `:authorized` (100 ou 150), `:denied` (110, 301 ou 302), `:canceled` (101 ou evento de cancelamento vinculado), `:not_found` (217), `:error` | `:authorized`: guardar protocolo e situação; o `nfeProc` só é montado com `xml_enviado:` da mesma chave. `:denied`: guardar protocolo e, com `xml_enviado:` da mesma chave, o `nfeProc`; nunca inutilizar o número. `:canceled`: marcar cancelada e guardar o XML de cancelamento se vier. `:not_found`: conferir chave e contexto antes de nova emissão. `:error`: investigar ou repetir mais tarde. |
 | `cancelar(chave:, protocolo:, cnpj:, justificativa:)` | `:canceled` (135 ou 155), `:duplicate` (218 ou 573), `:rejected`, `:error` | `:canceled`: guardar protocolo e evento. `:duplicate`: consultar a chave para confirmar o cancelamento. `:rejected`: corrigir ou informar a recusa. `:error`: consultar a chave antes de repetir o evento. |
+| `corrigir(chave:, cnpj:, correcao:, sequencia:)` (só NF-e) | `:corrected` (135), `:duplicate` (573), `:rejected`, `:error` | `:corrected`: guardar protocolo e evento. `:duplicate`: a sequência já foi usada; consultar antes de mandar a próxima. `:rejected`: mostrar o motivo. `:error`: repetir a mesma sequência. |
 | `inutilizar(cnpj:, serie:, numero_inicial:, numero_final:, justificativa:, ano:)` | `:inutilized` (102, 256 ou 563), `:number_in_use` (241), `:rejected`, `:error` | `:inutilized`: registrar a faixa e o protocolo quando disponível. `:number_in_use`: verificar a nota que usou o número; não marcar a faixa como inutilizada. `:rejected`: corrigir/investigar. `:error`: consultar o estado antes de novo pedido. |
 
 `resultado.chave_existente` contém a chave de 44 dígitos extraída de `[chNFe:…]` na rejeição **539**, ou `nil` se a SEFAZ não a informou. A rejeição 539 significa que o número já está ligado a **outra chave**. O app deve consultar essa chave e reconciliar a venda; **nunca inutilize o número depois de 539**. Considere inutilizar um número apenas depois de `:not_found` ou `:rejected` (exceto 539), após conferir que nenhuma nota o utilizou. Nunca inutilize após `:error` ou `:duplicate`. `:not_found` isolado não prova que uma emissão anterior falhou.
@@ -123,7 +159,7 @@ bundle exec rake test
 bundle exec standardrb
 ```
 
-Para testar a SVRS de homologação com seu A1 real, configure `NFCE_PFX` com o caminho do PFX e `NFCE_SENHA_FILE` com o caminho de um arquivo privado que contenha a senha. `script/homologacao status` consulta o serviço. `script/homologacao autorizar-teste` também exige `NFCE_CNPJ`, `NFCE_IE`, `NFCE_RAZAO_SOCIAL`, `NFCE_LOGRADOURO`, `NFCE_NUMERO`, `NFCE_BAIRRO` e `NFCE_CEP`; `NFCE_SERIE` e `NFCE_NUMERO_NFE` são opcionais. O último comando envia uma NFC-e de teste e **usa um número fiscal**: escolha um número adequado antes de executá-lo.
+Para testar a SVRS de homologação com seu A1 real, configure `NFCE_PFX` com o caminho do PFX e `NFCE_SENHA_FILE` com o caminho de um arquivo privado que contenha a senha. `script/homologacao status` consulta o serviço. `script/homologacao autorizar-teste` também exige `NFCE_CNPJ`, `NFCE_IE`, `NFCE_RAZAO_SOCIAL`, `NFCE_LOGRADOURO`, `NFCE_NUMERO`, `NFCE_BAIRRO` e `NFCE_CEP`; `NFCE_SERIE` e `NFCE_NUMERO_NFE` são opcionais. O último comando envia uma NFC-e de teste e **usa um número fiscal**: escolha um número adequado antes de executá-lo. Com `NFCE_MODELO=55`, `status` consulta o serviço da NF-e; `autorizar-teste` é só da NFC-e.
 
 ```sh
 bundle exec script/homologacao status
@@ -134,4 +170,4 @@ Não inclua certificados, senhas nem dados reais de clientes no repositório.
 
 ## Licenças e créditos
 
-O código é [MIT](LICENSE). O DANFE NFC-e embute **Liberation Sans** (Red Hat, Inc.), distribuída sob a SIL Open Font License 1.1. Veja [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
+O código é [MIT](LICENSE). Os DANFEs embutem **Liberation Sans** (Red Hat, Inc.), distribuída sob a SIL Open Font License 1.1. Veja [assets/fonts/OFL.txt](assets/fonts/OFL.txt).

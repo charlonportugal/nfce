@@ -13,7 +13,12 @@ begin
   pfx_path = ENV.fetch("NFCE_PFX")
   password_path = ENV.fetch("NFCE_SENHA_FILE")
   cert = Nfce::Certificado.new(pfx: File.binread(pfx_path), senha: File.read(password_path).chomp)
-  client = Nfce::Client.new(certificado: cert)
+  modelo = Integer(ENV.fetch("NFCE_MODELO", "65"), 10)
+  client = Nfce::Client.new(certificado: cert, modelo: modelo)
+  if command == "autorizar-teste" && modelo != 65
+    warn "autorizar-teste emite só NFC-e; para a NF-e use NFCE_MODELO=55 apenas com status"
+    exit 2
+  end
   if command == "status"
     result = client.status_servico
   else

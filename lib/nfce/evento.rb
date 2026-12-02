@@ -6,9 +6,50 @@ require_relative "soap"
 
 module Nfce
   module Evento
+    CANCELAMENTO = "110111"
+    CARTA_CORRECAO = "110110"
+    # Texto fixo do e110110_v1.00.xsd (Evento CCe v1.01); o schema só aceita esta frase ou a mesma sem acentos.
+    CONDICAO_USO_CCE = "A Carta de Correção é disciplinada pelo § 1º-A do art. 7º do Convênio S/N, de 15 de dezembro " \
+      "de 1970 e pode ser utilizada para regularização de erro ocorrido na emissão de documento fiscal, desde que o erro " \
+      "não esteja relacionado com: I - as variáveis que determinam o valor do imposto tais como: base de cálculo, " \
+      "alíquota, diferença de preço, quantidade, valor da operação ou da prestação; II - a correção de dados " \
+      "cadastrais que implique mudança do remetente ou do destinatário; III - a data de emissão ou de saída."
+    MAXIMO_CORRECOES = 20
+
     def self.cancelamento(chave:, protocolo:, cnpj:, justificativa:, quando:, ambiente:)
-      just = justificativa.to_s.tr("‘’“”", %q(''"")).gsub(/[–—]/, "-").gsub(/[[:space:]]+/, " ").strip
+      just = texto(justificativa)
       raise ArgumentError, "Justificativa deve ter de 15 a 255 caracteres" unless just.length.between?(15, 255)
+
+      envelope(tipo: CANCELAMENTO, sequencia: 1, chave: chave, cnpj: cnpj, quando: quando, ambiente: ambiente) do |xml|
+        xml.descEvento "Cancelamento"
+        xml.nProt protocolo
+        xml.xJust just
+      end
+    end
+
+    # Carta de correção eletrônica (só NF-e modelo 55). A sequência começa em 1 e cresce a cada carta da mesma nota;
+    # a carta nova substitui as anteriores, então o texto deve trazer todas as correções.
+    def self.carta_correcao(chave:, cnpj:, correcao:, sequencia:, quando:, ambiente:)
+      texto_correcao = texto(correcao)
+      raise ArgumentError, "Correção deve ter de 15 a 1000 caracteres" unless texto_correcao.length.between?(15, 1000)
+      raise ArgumentError, "Correção contém caracteres não permitidos" unless texto_correcao.match?(/\A[!-ÿ](?:[ -ÿ]*[!-ÿ])?\z/)
+      raise ArgumentError, "Chave inválida: carta de correção só para NF-e (modelo 55)" unless chave.to_s[20, 2] == "55"
+      unless sequencia.is_a?(Integer) && sequencia.between?(1, MAXIMO_CORRECOES)
+        raise ArgumentError, "Sequência da carta de correção deve ir de 1 a #{MAXIMO_CORRECOES}"
+      end
+
+      envelope(tipo: CARTA_CORRECAO, sequencia: sequencia, chave: chave, cnpj: cnpj, quando: quando, ambiente: ambiente) do |xml|
+        xml.descEvento "Carta de Correção"
+        xml.xCorrecao texto_correcao
+        xml.xCondUso CONDICAO_USO_CCE
+      end
+    end
+
+    def self.texto(valor)
+      valor.to_s.tr("‘’“”", %q(''"")).gsub(/[–—]/, "-").gsub(/[[:space:]]+/, " ").strip
+    end
+
+    def self.envelope(tipo:, sequencia:, chave:, cnpj:, quando:, ambiente:, &detalhe)
       raise ArgumentError, "Chave inválida" unless chave.to_s.match?(/\A\d{44}\z/)
       raise ArgumentError, "CNPJ inválido" unless cnpj.to_s.match?(/\A[0-9A-Z]{12}\d{2}\z/)
 
@@ -16,24 +57,21 @@ module Nfce
         xml.envEvento(xmlns: Soap::NFE, versao: "1.00") do
           xml.idLote "#{Time.now.to_i}#{rand(1000)}"[0, 15]
           xml.evento(versao: "1.00") do
-            xml.infEvento(Id: "ID110111#{chave}01") do
+            xml.infEvento(Id: format("ID%s%s%02d", tipo, chave, sequencia)) do
               xml.cOrgao "53"
               xml.tpAmb (ambiente == :producao) ? "1" : "2"
               xml.CNPJ cnpj
               xml.chNFe chave
               xml.dhEvento quando.getlocal("-03:00").iso8601
-              xml.tpEvento "110111"
-              xml.nSeqEvento "1"
+              xml.tpEvento tipo
+              xml.nSeqEvento sequencia.to_s
               xml.verEvento "1.00"
-              xml.detEvento(versao: "1.00") do
-                xml.descEvento "Cancelamento"
-                xml.nProt protocolo
-                xml.xJust just
-              end
+              xml.detEvento(versao: "1.00") { detalhe.call(xml) }
             end
           end
         end
       end.to_xml(save_with: Soap::SAVE).strip
     end
+    private_class_method :texto, :envelope
   end
 end

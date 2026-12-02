@@ -409,3 +409,52 @@ Em 27/11/2026, o controlador executou `script/homologacao status` contra a SVRS 
   neste marco; se enviar, `vProdLiq = vUnComLiq × qCom` (±0,01) e `vProdLiqTot` = soma (RVs I11c-20, W01a-10/20).
 - **Consumidor no DANFE:** "CONSUMIDOR NÃO IDENTIFICADO" quando não há `dest`; com `dest`, "CONSUMIDOR CPF:" ou
   "CONSUMIDOR CNPJ:" (manual 6.0, item 3.1.6).
+
+---
+
+# NF-e modelo 55 (venda para empresa no DF), pesquisa de 01/12/2026
+
+Decisões do Pedro no PR 134 do Emite Nota (01/12/2026): só venda dentro do DF, CSOSN 102 e 500, sem frete
+(`modFrete` 9), estender esta gema sem mudar o XML da NFC-e.
+
+## 20. Autorizadora da NF-e do DF
+
+**Decisão:** a NF-e do DF vai para a **SVRS**, nos hosts `nfe-homologacao.svrs.rs.gov.br` e `nfe.svrs.rs.gov.br` (não
+os da NFC-e), com os mesmos serviços e operações SOAP 4.00.
+**Fontes:** Portal Nacional, "Relação de Serviços Web" (`https://www.nfe.fazenda.gov.br/portal/webServices.aspx`):
+"UF que utilizam a SVRS ... Para demais serviços relacionados com o sistema da NF-e: AC, AL, AP, CE, **DF**, ES, PA, PB,
+PI, RJ, RN, RO, RR, SC, SE, TO"; endereços na página de serviços da NF-e da SVRS
+(<https://dfe-portal.svrs.rs.gov.br/Nfe/Servicos>). A consulta cadastro do DF **não** está na lista da SVRS ("Para
+serviço de Consulta Cadastro: AC, ES, RN, PB, SC"); a gema não implementa a consulta cadastro.
+**Estado:** confirmado em 01/12/2026.
+
+## 21. Carta de correção eletrônica (evento 110110)
+
+**Decisão:** `envEvento` genérico (`envEvento_v1.00.xsd`, já na pasta) mais o `detEvento` validado à parte no
+`e110110_v1.00.xsd`, copiado sem alteração do pacote "Evento CCe v1.01". Texto de 15 a 1000 caracteres, `xCondUso` fixo
+(a frase acentuada do schema), `nSeqEvento` de 1 a 20 e `Id` = `ID110110` + chave + sequência com 2 dígitos. A carta
+nova substitui as anteriores. Resposta 135 vira `:corrected`; 573 (duplicidade de evento) vira `:duplicate`.
+**Fontes:** Portal Nacional › Documentos › Esquemas XML, "Esquemas XML NF-e - Pacote de Liberação Evento CCe v1.01
+(30/05/2014)", `exibirArquivo.aspx?conteudo=%2B0MSTVshMl8%3D` (zip SHA-256
+`c300695ae3344dcb0c000ec806559e7392c54f7be99599274965050112771f77`); MOC 7.0, Anexo II (eventos).
+**Estado:** confirmado (schema); limite de 20 cartas pelo MOC, a conferir na primeira homologação.
+
+## 22. Campos da NF-e que mudam em relação à NFC-e
+
+- `mod` 55, `tpImp` 1 (DANFE retrato), sem `infNFeSupl` (QR Code é só da NFC-e).
+- `indFinal` vem de quem emite (`consumidor_final:`); com `indIEDest` 9 a gema exige consumidor final (rejeição 696).
+- `indPres` 1, 2, 3 ou 9 (`presenca:`); `idDest` 1, porque o destinatário precisa estar no DF (cMun 5300108).
+- `dest` completo: CNPJ (inclusive alfanumérico, `TCnpj` do PL_010h aceita `[0-9A-Z]{12}[0-9]{2}`) ou CPF, `xNome`
+  (em homologação, o texto obrigatório da rejeição 598), `enderDest`, `indIEDest` 1, 2 ou 9, `IE` só com 1 e `email`.
+- O dígito do CNPJ alfanumérico usa o valor ASCII − 48 de cada caractere e o mesmo módulo 11 do CNPJ numérico
+  (Receita Federal, IN RFB 2.229/2024 e NT 2025.001; exemplo `12.ABC.345/01DE-35`).
+- Em homologação só o nome do destinatário é trocado; o texto do primeiro produto continua só na NFC-e.
+
+## 23. DANFE A4
+
+**Decisão:** `Nfce::Danfe` desenha o DANFE retrato com canhoto, quadro do emitente e do DANFE (entrada/saída, número,
+série, folha), código de barras CODE-128C da chave, natureza da operação, protocolo, IE, CNPJ, destinatário, cálculo do
+imposto, transportador, produtos e dados adicionais; os produtos continuam nas folhas seguintes, que repetem o
+cabeçalho. A tabela de larguras do Code 128 é a da ISO/IEC 15417.
+**Fonte:** MOC 7.0, Anexo II (Manual de Especificações Técnicas do DANFE).
+**Estado:** layout conferido a olho no PDF gerado; a conferência com o contador fica para a homologação.
