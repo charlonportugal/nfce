@@ -398,6 +398,12 @@ module Nfce
           xml.ICMS do
             xml.send("ICMSSN#{item[:csosn]}") { tags(xml, orig: item.fetch(:origem, "0"), CSOSN: item[:csosn]) }
           end
+          unless nfce?
+            # A NF-e exige os grupos do PIS e da COFINS (rejeição 745). No Simples vão com CST 49 e sem valor: o tributo
+            # é recolhido no DAS.
+            xml.PIS { xml.PISOutr { tags(xml, CST: "49", vBC: "0.00", pPIS: "0.0000", vPIS: "0.00") } }
+            xml.COFINS { xml.COFINSOutr { tags(xml, CST: "49", vBC: "0.00", pCOFINS: "0.0000", vCOFINS: "0.00") } }
+          end
         end
       end
     end

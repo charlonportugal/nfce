@@ -34,6 +34,17 @@ class NfeTest < Minitest::Test
 
   # --- nota ---
 
+  # Na SVRS de homologação, a NF-e sem os grupos recebe a rejeição 745 (NF-e sem grupo do PIS); a NFC-e segue sem eles.
+  def test_nfe_leva_pis_e_cofins_cst_49_e_nfce_nao
+    doc = xml
+    doc.xpath("//det").each do |det|
+      assert_equal %w[49 0.00 0.0000 0.00], det.xpath("imposto/PIS/PISOutr/*").map(&:text)
+      assert_equal %w[49 0.00 0.0000 0.00], det.xpath("imposto/COFINS/COFINSOutr/*").map(&:text)
+    end
+    nfce = Nfce::Nota.new(**dados_nfe(modelo: 65, destinatario: nil, consumidor_final: true))
+    assert_empty Nokogiri::XML(nfce.to_xml).remove_namespaces!.xpath("//PIS | //COFINS")
+  end
+
   def test_nfe_assinada_valida_no_xsd_sem_qr_code
     nota = nfe
     doc = xml(nota)

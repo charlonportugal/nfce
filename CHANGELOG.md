@@ -4,6 +4,7 @@
 
 - NF-e modelo 55 para venda dentro do DF: `Nota.new(modelo: 55, destinatario:, consumidor_final:, presenca:)`, com destinatário CNPJ (inclusive alfanumérico) ou CPF, endereço, indicador e inscrição estadual e e-mail. Sem QR Code e com `tpImp` 1.
 - `Client.new(modelo: 55)` usa os endereços da NF-e da SVRS; consulta, cancelamento e inutilização (com `mod` 55) iguais aos da NFC-e.
+- Na NF-e, cada item leva os grupos do PIS e da COFINS com CST 49 e sem valor (Simples Nacional); sem eles a SVRS recusa com a rejeição 745.
 - Carta de correção (evento 110110) com `Client#corrigir`, validada no `e110110_v1.00.xsd` oficial.
 - `Nfce::Danfe`: DANFE A4 retrato com código de barras CODE-128C, em várias folhas quando os itens não cabem.
 - O XML da NFC-e não muda: `modelo:` continua 65 por padrão.
