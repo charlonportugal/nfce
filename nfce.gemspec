@@ -5,8 +5,8 @@ Gem::Specification.new do |spec|
   spec.version = Nfce::VERSION
   spec.authors = ["Acervo Tecnologia"]
   spec.email = ["pedro@acervotecnologia.com.br"]
-  spec.summary = "Cliente Ruby da NFC-e 4.00"
-  spec.description = "Valida XML NFC-e com os XSDs oficiais e usa certificado A1. Sem Rails."
+  spec.summary = "Cliente Ruby da NFC-e e da NF-e 4.00"
+  spec.description = "Valida XML NFC-e e NF-e com os XSDs oficiais e usa certificado A1. Sem Rails."
   spec.homepage = "https://github.com/ptec3000/nfce"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 4.0"

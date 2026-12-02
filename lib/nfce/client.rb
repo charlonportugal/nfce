@@ -11,11 +11,12 @@ require_relative "inutilizacao"
 
 module Nfce
   class Client
-    # SVRS: https://dfe-portal.svrs.rs.gov.br/Nfce/Servicos
+    # SVRS: https://dfe-portal.svrs.rs.gov.br/Nfce/Servicos (NFC-e) e https://dfe-portal.svrs.rs.gov.br/Nfe/Servicos (NF-e).
+    # O DF usa a SVRS para a NF-e: Portal Nacional, "Relação de Serviços Web" (consultado em 01/12/2026).
     # Service URLs: https://github.com/nfephp-org/sped-nfe/blob/bc862a89ad89408d52c741bb0c9bebbfe6daf6aa/storage/wsnfe_4.00_mod65.xml
     # Namespace/operation mapping: https://github.com/nfephp-org/sped-nfe/blob/bc862a89ad89408d52c741bb0c9bebbfe6daf6aa/src/Common/Tools.php
     # nfeDadosMsg body: https://github.com/nfephp-org/sped-nfe/blob/bc862a89ad89408d52c741bb0c9bebbfe6daf6aa/src/Tools.php
-    ENDPOINTS = {
+    ENDPOINTS_NFCE = {
       homologacao: {
         autorizacao: ["NFeAutorizacao4", "nfeAutorizacaoLote", "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx"],
         ret_autorizacao: ["NFeRetAutorizacao4", "nfeRetAutorizacaoLote", "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx"],
@@ -33,11 +34,26 @@ module Nfce
         inutilizacao: ["NFeInutilizacao4", "nfeInutilizacaoNF", "https://nfce.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx"]
       }
     }.transform_values { |routes| routes.transform_values(&:freeze).freeze }.freeze
+    ENDPOINTS = ENDPOINTS_NFCE
+    # URLs da página de serviços da NF-e da SVRS (01/12/2026); serviços e operações iguais aos da NFC-e.
+    ENDPOINTS_NFE = {homologacao: "nfe-homologacao.svrs.rs.gov.br", producao: "nfe.svrs.rs.gov.br"}.to_h do |ambiente, host|
+      routes = {
+        autorizacao: ["NFeAutorizacao4", "nfeAutorizacaoLote", "https://#{host}/ws/NfeAutorizacao/NFeAutorizacao4.asmx"],
+        ret_autorizacao: ["NFeRetAutorizacao4", "nfeRetAutorizacaoLote", "https://#{host}/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx"],
+        consulta: ["NFeConsultaProtocolo4", "nfeConsultaNF", "https://#{host}/ws/NfeConsulta/NfeConsulta4.asmx"],
+        status: ["NFeStatusServico4", "nfeStatusServicoNF", "https://#{host}/ws/NfeStatusServico/NfeStatusServico4.asmx"],
+        evento: ["NFeRecepcaoEvento4", "nfeRecepcaoEvento", "https://#{host}/ws/recepcaoevento/recepcaoevento4.asmx"],
+        inutilizacao: ["NFeInutilizacao4", "nfeInutilizacaoNF", "https://#{host}/ws/nfeinutilizacao/nfeinutilizacao4.asmx"]
+      }
+      [ambiente, routes.transform_values(&:freeze).freeze]
+    end.freeze
     NETWORK_ERRORS = [Timeout::Error, SocketError, OpenSSL::SSL::SSLError, IOError, EOFError,
       SystemCallError, Net::HTTPBadResponse, Net::ProtocolError].freeze
 
-    def initialize(certificado:, ambiente: :homologacao, open_timeout: 5, read_timeout: 20)
-      @routes = ENDPOINTS.fetch(ambiente) { raise ArgumentError, "Ambiente inválido" }
+    def initialize(certificado:, ambiente: :homologacao, open_timeout: 5, read_timeout: 20, modelo: 65)
+      endpoints = {65 => ENDPOINTS_NFCE, 55 => ENDPOINTS_NFE}.fetch(modelo) { raise ArgumentError, "Modelo deve ser 55 ou 65" }
+      @routes = endpoints.fetch(ambiente) { raise ArgumentError, "Ambiente inválido" }
+      @modelo = modelo
       @certificado = certificado
       @ambiente = ambiente
       @open_timeout = open_timeout
@@ -62,7 +78,10 @@ module Nfce
       nfe = Soap.compact(xml_assinado_com_qrcode)
       source = Nokogiri::XML(nfe) { |config| config.strict.nonet }
       chave = source.at_xpath("/*[local-name()='NFe']/*[local-name()='infNFe']")&.[]("Id")&.delete_prefix("NFe")
-      raise ArgumentError, "NFe assinada com QR Code inválida" unless chave&.match?(/\A\d{44}\z/) && Soap.find(source, "infNFeSupl") && Soap.find(source, "Signature")
+      # The NFC-e client already demands the QR Code, which an NF-e lacks; the NF-e client checks the key's model.
+      raise ArgumentError, "NF-e assinada inválida: a chave não é do modelo 55" if @modelo == 55 && chave && chave[20, 2] != "55"
+      qr_code = @modelo == 55 || Soap.find(source, "infNFeSupl")
+      raise ArgumentError, "NFe assinada com QR Code inválida" unless chave&.match?(/\A\d{44}\z/) && qr_code && Soap.find(source, "Signature")
 
       ambiente_nota = source.at_xpath("/*[local-name()='NFe']/*[local-name()='infNFe']/*[local-name()='ide']/*[local-name()='tpAmb']")&.text
       raise ArgumentError, "Ambiente da nota difere do ambiente do cliente" unless ambiente_nota == tp_amb
@@ -163,8 +182,38 @@ module Nfce
       end
     end
 
+    # Carta de correção (evento 110110), só na NF-e. :corrected traz o procEventoNFe em xml e o protocolo.
+    def corrigir(chave:, cnpj:, correcao:, sequencia:, quando: Time.now)
+      raise ArgumentError, "Carta de correção só existe na NF-e (modelo 55)" unless @modelo == 55
+
+      unsigned = Evento.carta_correcao(chave: chave, cnpj: cnpj, correcao: correcao, sequencia: sequencia, quando: quando, ambiente: @ambiente)
+      xml = Soap.compact(Signer.new(@certificado).sign(unsigned, node: "infEvento"))
+      Schema.validate!(xml, :env_evento)
+      Schema.validate!(Soap.fragment(Soap.find(Nokogiri::XML(xml), "detEvento")), :evento_cce)
+      doc, failure = perform(:evento, xml)
+      return failure if failure
+
+      root = Soap.find(doc, "retEnvEvento")
+      response_event = Soap.find(root, "retEvento")
+      info = Soap.find(response_event, "infEvento")
+      return invalid_response(xml, root) unless info
+      code = response_code(info)
+      return invalid_response(xml) unless code
+      return error_result(xml, "chave da resposta difere da enviada", 200) if code == 135 && response_key_mismatch?(info, chave)
+
+      attrs = {codigo: code, motivo: Soap.text(info, "xMotivo"), chave: chave, request_xml: xml, http_status: 200}
+      case code
+      when 135
+        event = Soap.find(Nokogiri::XML(xml), "evento")
+        proc = %(<procEventoNFe xmlns="#{Soap::NFE}" versao="1.00">#{Soap.fragment(event)}#{Soap.fragment(response_event)}</procEventoNFe>)
+        Result.new(**attrs, status: :corrected, protocolo: Soap.text(info, "nProt"), xml: proc)
+      when 573 then Result.new(**attrs, status: :duplicate)
+      else Result.new(**attrs, status: :rejected)
+      end
+    end
+
     def inutilizar(cnpj:, serie:, numero_inicial:, numero_final:, justificativa:, ano:)
-      unsigned = Inutilizacao.xml(cnpj: cnpj, serie: serie, numero_inicial: numero_inicial, numero_final: numero_final, justificativa: justificativa, ano: ano, ambiente: @ambiente)
+      unsigned = Inutilizacao.xml(cnpj: cnpj, serie: serie, numero_inicial: numero_inicial, numero_final: numero_final, justificativa: justificativa, ano: ano, ambiente: @ambiente, modelo: @modelo)
       xml = Soap.compact(Signer.new(@certificado).sign(unsigned, node: "infInut"))
       Schema.validate!(xml, :inut)
       doc, failure = perform(:inutilizacao, xml)

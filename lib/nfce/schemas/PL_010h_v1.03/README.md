@@ -20,6 +20,7 @@ de arquivo, vale o do pacote mais novo da lista abaixo; nada foi editado.
 | 2 | `PL_010d_v1.03.zip` — CNPJ alfanumérico, NT 2026.004 v1.01 | 10/07/2026 | `+pBOYTXBtbk=` | `45ceefe4dfbbfec93958283b650a2f1e1734784f4770d070b9907754de081d9b` |
 | 3 | `PL_009q_NT2025_001_v1.00.zip` — NT 2025.001 | 19/05/2025 | `0qRvxtvKcj4=` | `82a26d04a778fc214bf8c6c6e5c65ea577721e32ed5efa9a11a80098b8f9802f` |
 | 4 | `Evento_Canc_PL_v1.01_NT_2018_004.zip` — Evento Cancelamento NF-e/NFC-e | 21/12/2018 | `0Yynu2Ck+bM=` | `71ccd5fcc48f9604a2a8965146df45e3b73e96e87942ab3391be0d55cc0df718` |
+| 5 | `Evento_CCe_PL_v1.01.zip` — Evento CCe v1.01 (só o `e110110_v1.00.xsd`), baixado em 01/12/2026 | 30/05/2014 | `+0MSTVshMl8=` | `c300695ae3344dcb0c000ec806559e7392c54f7be99599274965050112771f77` |
 
 O `Evento_Canc_PL_v1.01_NT_2018_004.zip` também está publicado na página de documentos da NFC-e da SVRS
 (<https://dfe-portal.svrs.rs.gov.br/Nfce/Documentos>). O Portal Nacional abriu normalmente deste servidor em 26/11/2026
@@ -43,10 +44,11 @@ SVRS, cuja cadeia ICP-Brasil o curl do sistema não reconhece.
 | `tiposBasico_v1.03.xsd`, `e110001_v1.00.xsd`, `e110300_v1.00.xsd`, `e412140_v1.00.xsd` | PL_010h v1.03 |
 | `envEvento_v1.00.xsd`, `leiauteEvento_v1.00.xsd`, `procEventoNFe_v1.00.xsd`, `retEnvEvento_v1.00.xsd`, `xmldsig-core-schema_v1.01.xsd` | PL_010d v1.03 |
 | `envEventoCancNFe_v1.00.xsd`, `leiauteEventoCancNFe_v1.00.xsd`, `eventoCancNFe_v1.00.xsd`, `e110111_v1.00.xsd`, `procEventoCancNFe_v1.00.xsd`, `retEnvEventoCancNFe_v1.00.xsd` | Evento Cancelamento v1.01 (2018) |
+| `e110110_v1.00.xsd` (detalhe da carta de correção, sem `include`; o envelope usa o `envEvento_v1.00.xsd` genérico) | Evento CCe v1.01 (2014) |
 
 ## Conferência
 
-Em 26/11/2026 todos os 35 arquivos compilaram sem erro com `Nokogiri::XML::Schema` (Nokogiri 1.19.7, libxml2),
+Em 26/11/2026 todos os 35 arquivos compilaram (36 com o `e110110_v1.00.xsd` de 01/12/2026) sem erro com `Nokogiri::XML::Schema` (Nokogiri 1.19.7, libxml2),
 carregando cada um a partir da própria pasta. Raízes que a gema usa:
 
 - nota assinada: `NFe/nfe_v4.00.xsd`; lote de autorização: `NFe/enviNFe_v4.00.xsd`

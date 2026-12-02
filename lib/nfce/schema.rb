@@ -21,6 +21,8 @@ module Nfce
       cons_sit: "NFe/consSitNFe_v4.00.xsd",
       cons_stat: "NFe/consStatServ_v4.00.xsd",
       env_evento_canc: "Evento/envEventoCancNFe_v1.00.xsd",
+      env_evento: "Evento/envEvento_v1.00.xsd",
+      evento_cce: "Evento/e110110_v1.00.xsd",
       inut: "NFe/inutNFe_v4.00.xsd"
     }.freeze
 

@@ -24,15 +24,27 @@ module Nfce
 
     INICIO_IBS_CBS = Date.new(2027, 3, 1)
     FORMAS = {dinheiro: "01", pix: "17", credito: "03", debito: "04", outros: "99"}.freeze
+    MODELOS = [55, 65].freeze
+    # indPres: the NFC-e is always in person; the NF-e may come from other channels.
+    PRESENCAS = {presencial: "1", internet: "2", telefone: "3", outros: "9"}.freeze
+    INDICADORES_IE = {contribuinte: "1", isento: "2", nao_contribuinte: "9"}.freeze
+    BRASILIA = "5300108"
     HOMOLOGACAO_PRODUTO = "NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
     HOMOLOGACAO_DESTINATARIO = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
 
     attr_reader :chave, :codigo_numerico
 
+    # modelo: 65 (NFC-e, the default) or 55 (NF-e). The NFC-e takes an optional comprador (CPF); the NF-e takes the
+    # full destinatario, consumidor_final and presenca.
     def initialize(ambiente:, emitente:, serie:, numero:, emitida_em:, itens:, pagamentos:, comprador: nil,
       desconto: "0.00", codigo_numerico: nil, tp_emis: 1, resp_tec: nil,
-      ver_proc: "nfce-#{VERSION}", percentual_tributos: nil)
+      ver_proc: "nfce-#{VERSION}", percentual_tributos: nil, modelo: 65, destinatario: nil,
+      consumidor_final: true, presenca: :presencial)
       @ambiente = ambiente
+      @modelo = modelo
+      @destinatario = destinatario&.dup
+      @consumidor_final = consumidor_final
+      @presenca = presenca
       @emitente = emitente.dup
       @serie, @numero = serie, numero
       raise Invalid.new(["Data de emissão obrigatória"]) if emitida_em.nil?
@@ -47,10 +59,11 @@ module Nfce
       preparar_emitente
       preparar_responsavel_tecnico
       validar_cabecalho
+      preparar_destinatario
       preparar_itens
       preparar_valores(desconto, percentual_tributos)
       validar_pagamentos
-      @erros << "CPF do comprador obrigatório para valor a partir de R$ 10.000,00" if @v_nf >= 10_000 && !@comprador
+      @erros << "CPF do comprador obrigatório para valor a partir de R$ 10.000,00" if nfce? && @v_nf >= 10_000 && !@comprador
       raise Invalid.new(@erros) unless @erros.empty?
       @serie = @serie.to_i
       @numero = @numero.to_i
@@ -62,9 +75,13 @@ module Nfce
       if @codigo_numerico == @numero.to_s.rjust(8, "0")
         raise Invalid.new(["Código numérico deve ser diferente do número da nota"])
       end
-      @chave = Chave.gerar(cuf: 53, emitida_em: @emitida_em, cnpj: @emitente[:cnpj], modelo: 65,
+      @chave = Chave.gerar(cuf: 53, emitida_em: @emitida_em, cnpj: @emitente[:cnpj], modelo: @modelo,
         serie: serie, numero: numero, tp_emis: tp_emis, codigo_numerico: @codigo_numerico)
     end
+
+    attr_reader :modelo
+
+    def nfce? = @modelo == 65
 
     def totais
       {v_prod: @v_prod, v_desc: @v_desc, v_nf: @v_nf, v_troco: @v_troco}
@@ -77,6 +94,7 @@ module Nfce
             escrever_ide(xml)
             escrever_emitente(xml)
             escrever_comprador(xml) if @comprador
+            escrever_destinatario(xml) if @destinatario
             @itens.each_with_index { |item, i| escrever_item(xml, item, i) }
             escrever_totais(xml)
             xml.transp { xml.modFrete "9" }
@@ -154,6 +172,7 @@ module Nfce
 
     def validar_cabecalho
       @erros << "Ambiente deve ser homologacao ou producao" unless [:homologacao, :producao].include?(@ambiente)
+      @erros << "Modelo deve ser 55 (NF-e) ou 65 (NFC-e)" unless MODELOS.include?(@modelo)
       @erros << "Inscrição estadual do emitente inválida" unless InscricaoEstadual.valida?(@emitente[:ie])
       @erros << "CRT deve ser 1" unless @emitente.fetch(:crt, 1).to_s == "1"
       @erros << "Série deve estar entre 0 e 889" unless @serie.to_s.match?(/\A\d{1,3}\z/) && @serie.to_i <= 889
@@ -171,6 +190,75 @@ module Nfce
       [9, 10].all? do |n|
         dv = (digits.take(n).each_with_index.sum { |d, i| d * (n + 1 - i) } * 10) % 11
         digits[n] == ((dv == 10) ? 0 : dv)
+      end
+    end
+
+    def preparar_destinatario
+      return unless MODELOS.include?(@modelo)
+      if nfce?
+        @erros << "Destinatário completo só na NF-e (modelo 55); na NFC-e use comprador" if @destinatario
+        @erros << "Presença deve ser presencial na NFC-e" unless @presenca == :presencial
+        @erros << "Consumidor final é obrigatório na NFC-e" unless @consumidor_final == true
+        return
+      end
+
+      @erros << "Comprador é só da NFC-e; na NF-e use destinatario" if @comprador
+      @erros << "Presença inválida: use presencial, internet, telefone ou outros" unless PRESENCAS.key?(@presenca)
+      @erros << "Consumidor final deve ser true ou false" unless [true, false].include?(@consumidor_final)
+      return @erros << "Destinatário obrigatório na NF-e" unless @destinatario.is_a?(Hash)
+
+      d = @destinatario
+      documento = normalizar_texto(d[:documento]).delete("./ -").upcase
+      if documento.length == 11
+        @erros << "CPF do destinatário inválido" unless cpf_valido?(documento)
+        d[:cpf] = documento
+      else
+        @erros << "CNPJ do destinatário inválido" unless cnpj_valido?(documento)
+        d[:cnpj] = documento
+      end
+      {nome: ["Nome do destinatário", 2], logradouro: ["Logradouro do destinatário", 2],
+       numero: ["Número do destinatário", 1], complemento: ["Complemento do destinatário", 1],
+       bairro: ["Bairro do destinatário", 2]}.each do |campo, (nome, minimo)|
+        preparar_texto(d, campo, nome, minimo, 60, opcional: campo == :complemento)
+      end
+      preparar_digitos(d, :cep, "CEP do destinatário", 8, pontuacao: true)
+      preparar_digitos(d, :telefone, "Telefone do destinatário", 6, 14, opcional: true)
+      d[:uf] = normalizar_texto(d.fetch(:uf, "DF")).upcase
+      unless normalizar_texto(d[:municipio_ibge]) == BRASILIA && d[:uf] == "DF"
+        @erros << "Destinatário fora do DF: esta versão só emite NF-e para destinatário no DF (código IBGE 5300108)"
+      end
+      preparar_indicador_ie(d)
+      unless d[:email].nil?
+        d[:email] = normalizar_texto(d[:email])
+        @erros << "Email do destinatário inválido" unless d[:email].length.between?(6, 60) && d[:email].match?(/\A[^@\s]+@[^@\s]+\.[^@\s]+\z/)
+      end
+    end
+
+    def preparar_indicador_ie(d)
+      indicador = d[:indicador_ie]
+      return @erros << "Indicador da IE do destinatário inválido: use contribuinte, isento ou nao_contribuinte" unless INDICADORES_IE.key?(indicador)
+
+      ie = normalizar_texto(d[:ie]).delete("./ -")
+      d[:ie] = ie.empty? ? nil : ie
+      if indicador == :contribuinte
+        @erros << "Inscrição estadual do destinatário inválida" unless InscricaoEstadual.valida?(d[:ie].to_s)
+      elsif d[:ie]
+        @erros << "Inscrição estadual só vai com destinatário contribuinte"
+      end
+      if indicador == :nao_contribuinte && @consumidor_final == false
+        @erros << "Destinatário não contribuinte exige consumidor final"
+      end
+    end
+
+    # CNPJ numérico ou alfanumérico (NT 2025.001 / IN RFB 2.229/2024): cada caractere vale o código ASCII menos 48.
+    def cnpj_valido?(cnpj)
+      return false unless cnpj.match?(/\A[0-9A-Z]{12}[0-9]{2}\z/) && cnpj.chars.uniq.size > 1
+
+      valores = cnpj.chars.map { |c| c.ord - 48 }
+      [12, 13].all? do |n|
+        pesos = Array.new(n) { |i| 2 + (n - 1 - i) % 8 }
+        resto = valores.take(n).zip(pesos).sum { |v, p| v * p } % 11
+        valores[n] == ((resto < 2) ? 0 : 11 - resto)
       end
     end
 
@@ -256,9 +344,10 @@ module Nfce
 
     def escrever_ide(xml)
       xml.ide do
-        tags(xml, cUF: "53", cNF: codigo_numerico, natOp: "VENDA", mod: "65", serie: @serie, nNF: @numero,
-          dhEmi: @emitida_em.iso8601, tpNF: "1", idDest: "1", cMunFG: "5300108", tpImp: "4", tpEmis: @tp_emis,
-          cDV: chave[-1], tpAmb: (@ambiente == :producao) ? "1" : "2", finNFe: "1", indFinal: "1", indPres: "1",
+        tags(xml, cUF: "53", cNF: codigo_numerico, natOp: "VENDA", mod: @modelo.to_s, serie: @serie, nNF: @numero,
+          dhEmi: @emitida_em.iso8601, tpNF: "1", idDest: "1", cMunFG: BRASILIA, tpImp: nfce? ? "4" : "1", tpEmis: @tp_emis,
+          cDV: chave[-1], tpAmb: (@ambiente == :producao) ? "1" : "2", finNFe: "1", indFinal: @consumidor_final ? "1" : "0",
+          indPres: PRESENCAS.fetch(@presenca),
           indIntermed: "0", procEmi: "0", verProc: @ver_proc)
       end
     end
@@ -281,10 +370,22 @@ module Nfce
       end
     end
 
+    def escrever_destinatario(xml)
+      d = @destinatario
+      xml.dest do
+        tags(xml, CNPJ: d[:cnpj], CPF: d[:cpf], xNome: (@ambiente == :homologacao) ? HOMOLOGACAO_DESTINATARIO : d[:nome])
+        xml.enderDest do
+          tags(xml, xLgr: d[:logradouro], nro: d[:numero], xCpl: d[:complemento], xBairro: d[:bairro], cMun: BRASILIA,
+            xMun: "BRASILIA", UF: "DF", CEP: d[:cep], cPais: "1058", xPais: "BRASIL", fone: d[:telefone])
+        end
+        tags(xml, indIEDest: INDICADORES_IE.fetch(d[:indicador_ie]), IE: d[:ie], email: d[:email])
+      end
+    end
+
     def escrever_item(xml, item, i)
       xml.det(nItem: i + 1) do
         xml.prod do
-          tags(xml, cProd: item[:codigo], cEAN: item[:gtin] || "SEM GTIN", xProd: (i.zero? && @ambiente == :homologacao) ? HOMOLOGACAO_PRODUTO : item[:descricao], NCM: item[:ncm])
+          tags(xml, cProd: item[:codigo], cEAN: item[:gtin] || "SEM GTIN", xProd: (nfce? && i.zero? && @ambiente == :homologacao) ? HOMOLOGACAO_PRODUTO : item[:descricao], NCM: item[:ncm])
           xml.CEST item[:cest] if item[:cest]
           tags(xml, CFOP: item[:cfop], uCom: item[:unidade], qCom: Valores.quantidade(item[:quantidade]),
             vUnCom: Valores.unitario(item[:valor_unitario]), vProd: Valores.formatar_dinheiro(item[:v_prod]), cEANTrib: item[:gtin] || "SEM GTIN",
@@ -296,6 +397,12 @@ module Nfce
           xml.vTotTrib Valores.formatar_dinheiro(item[:v_trib]) if item[:v_trib]
           xml.ICMS do
             xml.send("ICMSSN#{item[:csosn]}") { tags(xml, orig: item.fetch(:origem, "0"), CSOSN: item[:csosn]) }
+          end
+          unless nfce?
+            # A NF-e exige os grupos do PIS e da COFINS (rejeição 745). No Simples vão com CST 49 e sem valor: o tributo
+            # é recolhido no DAS.
+            xml.PIS { xml.PISOutr { tags(xml, CST: "49", vBC: "0.00", pPIS: "0.0000", vPIS: "0.00") } }
+            xml.COFINS { xml.COFINSOutr { tags(xml, CST: "49", vBC: "0.00", pCOFINS: "0.0000", vCOFINS: "0.00") } }
           end
         end
       end
