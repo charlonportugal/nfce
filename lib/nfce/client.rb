@@ -78,7 +78,8 @@ module Nfce
       nfe = Soap.compact(xml_assinado_com_qrcode)
       source = Nokogiri::XML(nfe) { |config| config.strict.nonet }
       chave = source.at_xpath("/*[local-name()='NFe']/*[local-name()='infNFe']")&.[]("Id")&.delete_prefix("NFe")
-      raise ArgumentError, "Modelo da nota difere do modelo do cliente" unless chave.nil? || chave[20, 2] == @modelo.to_s
+      # The NFC-e client already demands the QR Code, which an NF-e lacks; the NF-e client checks the key's model.
+      raise ArgumentError, "NF-e assinada inválida: a chave não é do modelo 55" if @modelo == 55 && chave && chave[20, 2] != "55"
       qr_code = @modelo == 55 || Soap.find(source, "infNFeSupl")
       raise ArgumentError, "NFe assinada com QR Code inválida" unless chave&.match?(/\A\d{44}\z/) && qr_code && Soap.find(source, "Signature")
 

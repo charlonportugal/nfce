@@ -131,7 +131,10 @@ class NfeTest < Minitest::Test
 
     assert_equal :authorized, result.status
     assert_equal "nfeProc", Nokogiri::XML(result.xml).root.name
-    assert_raises(ArgumentError, "modelo trocado") { Nfce::Client.new(certificado: certificado_teste).autorizar(nfe_assinada(nota)) }
+    assert_raises(ArgumentError, "NF-e no cliente da NFC-e, sem QR Code") { Nfce::Client.new(certificado: certificado_teste).autorizar(nfe_assinada(nota)) }
+    nfce = Nfce::Nota.new(**dados_nfe.except(:destinatario, :consumidor_final).merge(modelo: 65))
+    error = assert_raises(ArgumentError) { client.autorizar(Nfce::QrCode.anexar(nfe_assinada(nfce), ambiente: :homologacao)) }
+    assert_includes error.message, "modelo 55"
   end
 
   def test_carta_de_correcao_registrada
