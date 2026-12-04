@@ -15,6 +15,15 @@ module Nfce
       "alíquota, diferença de preço, quantidade, valor da operação ou da prestação; II - a correção de dados " \
       "cadastrais que implique mudança do remetente ou do destinatário; III - a data de emissão ou de saída."
     MAXIMO_CORRECOES = 20
+    # Manifestação do destinatário (Pacote Evento Manifesta Destinatário v1.01): recebida pelo Ambiente Nacional
+    # (cOrgao 91), sempre com nSeqEvento 1. A ciência libera o XML completo na Distribuição DF-e (NT 2014.002).
+    MANIFESTACOES = {
+      confirmacao: ["210200", "Confirmacao da Operacao"],
+      ciencia: ["210210", "Ciencia da Operacao"],
+      desconhecimento: ["210220", "Desconhecimento da Operacao"],
+      nao_realizada: ["210240", "Operacao nao Realizada"]
+    }.transform_values(&:freeze).freeze
+    AMBIENTE_NACIONAL = "91"
 
     def self.cancelamento(chave:, protocolo:, cnpj:, justificativa:, quando:, ambiente:)
       just = texto(justificativa)
@@ -45,11 +54,33 @@ module Nfce
       end
     end
 
+    # justificativa: obrigatória na operação não realizada, opcional no desconhecimento, ausente nas outras duas.
+    def self.manifestacao(tipo:, chave:, cnpj:, quando:, ambiente:, justificativa: nil)
+      codigo, descricao = MANIFESTACOES.fetch(tipo) { raise ArgumentError, "Manifestação desconhecida: #{tipo.inspect}" }
+      raise ArgumentError, "Chave inválida: manifestação só para NF-e (modelo 55)" unless chave.to_s[20, 2] == "55"
+
+      just = texto(justificativa) unless justificativa.nil?
+      if tipo == :nao_realizada && just.nil?
+        raise ArgumentError, "Justificativa obrigatória na operação não realizada"
+      elsif just && !%i[nao_realizada desconhecimento].include?(tipo)
+        raise ArgumentError, "Esta manifestação não leva justificativa"
+      elsif just && !just.length.between?(15, 255)
+        raise ArgumentError, "Justificativa deve ter de 15 a 255 caracteres"
+      elsif just && !just.match?(/\A[!-ÿ](?:[ -ÿ]*[!-ÿ])?\z/)
+        raise ArgumentError, "Justificativa contém caracteres não permitidos"
+      end
+
+      envelope(tipo: codigo, sequencia: 1, chave: chave, cnpj: cnpj, quando: quando, ambiente: ambiente, orgao: AMBIENTE_NACIONAL) do |xml|
+        xml.descEvento descricao
+        xml.xJust just if just
+      end
+    end
+
     def self.texto(valor)
       valor.to_s.tr("‘’“”", %q(''"")).gsub(/[–—]/, "-").gsub(/[[:space:]]+/, " ").strip
     end
 
-    def self.envelope(tipo:, sequencia:, chave:, cnpj:, quando:, ambiente:, &detalhe)
+    def self.envelope(tipo:, sequencia:, chave:, cnpj:, quando:, ambiente:, orgao: "53", &detalhe)
       raise ArgumentError, "Chave inválida" unless chave.to_s.match?(/\A\d{44}\z/)
       raise ArgumentError, "CNPJ inválido" unless cnpj.to_s.match?(/\A[0-9A-Z]{12}\d{2}\z/)
 
@@ -58,7 +89,7 @@ module Nfce
           xml.idLote "#{Time.now.to_i}#{rand(1000)}"[0, 15]
           xml.evento(versao: "1.00") do
             xml.infEvento(Id: format("ID%s%s%02d", tipo, chave, sequencia)) do
-              xml.cOrgao "53"
+              xml.cOrgao orgao
               xml.tpAmb (ambiente == :producao) ? "1" : "2"
               xml.CNPJ cnpj
               xml.chNFe chave

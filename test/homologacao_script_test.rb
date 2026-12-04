@@ -83,4 +83,36 @@ class HomologacaoScriptTest < Minitest::Test
       assert_empty stderr
     end
   end
+
+  def test_recebida_mostra_so_codigo_nsu_tipo_e_chave
+    Dir.mktmpdir do |dir|
+      pfx = File.join(dir, "test.pfx")
+      password = File.join(dir, "password")
+      preload = File.join(dir, "stub.rb")
+      File.binwrite(pfx, NfceTestCertificate.pfx)
+      File.write(password, "teste\n")
+      File.write(preload, <<~RUBY)
+        require #{File.expand_path("../lib/nfce", __dir__).inspect}
+        class Nfce::AmbienteNacional
+          def por_chave(chave:, cnpj:)
+            raise "CNPJ" unless cnpj == "12ABC34501DE35"
+            doc = Documento.new(nsu: 42, tipo: :resumo, schema: "resNFe_v1.01.xsd", chave: chave, xml: "<resNFe>SEGREDO</resNFe>")
+            Resposta.new(status: :found, codigo: 138, motivo: "Documento localizado", ultimo_nsu: 42, maximo_nsu: 42,
+              documentos: [doc], request_xml: "", http_status: 200)
+          end
+        end
+      RUBY
+      chave = "5" * 44
+      env = {"NFCE_PFX" => pfx, "NFCE_SENHA_FILE" => password, "RUBYOPT" => "-r#{preload}", "NFCE_CNPJ" => "12ABC34501DE35"}
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, SCRIPT, "recebida", chave)
+      assert status.success?, stderr
+      assert_equal "138 | Documento localizado\nultNSU 42 | maxNSU 42\n42 | resumo | #{chave}\n", stdout
+      refute_includes stdout, "SEGREDO"
+
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, SCRIPT, "recebida")
+      refute status.success?
+      assert_empty stdout
+      assert_includes stderr, "Informe a chave"
+    end
+  end
 end

@@ -45,6 +45,10 @@ SVRS, cuja cadeia ICP-Brasil o curl do sistema não reconhece.
 | `envEvento_v1.00.xsd`, `leiauteEvento_v1.00.xsd`, `procEventoNFe_v1.00.xsd`, `retEnvEvento_v1.00.xsd`, `xmldsig-core-schema_v1.01.xsd` | PL_010d v1.03 |
 | `envEventoCancNFe_v1.00.xsd`, `leiauteEventoCancNFe_v1.00.xsd`, `eventoCancNFe_v1.00.xsd`, `e110111_v1.00.xsd`, `procEventoCancNFe_v1.00.xsd`, `retEnvEventoCancNFe_v1.00.xsd` | Evento Cancelamento v1.01 (2018) |
 | `e110110_v1.00.xsd` (detalhe da carta de correção, sem `include`; o envelope usa o `envEvento_v1.00.xsd` genérico) | Evento CCe v1.01 (2014) |
+| `e210200_v1.00.xsd`, `e210210_v1.00.xsd`, `e210220_v1.00.xsd`, `e210240_v1.00.xsd` (manifestação do destinatário, sem `include`) | Evento Manifesta Destinatário v1.01 (2014) |
+
+A Distribuição DF-e fica em `../PL_NFeDistDFe_104/`, copiada sem alteração do Pacote de Liberação Distribuição de DF-e
+v1.04 (03/07/2026); ver `docs/fontes.md`, seção 24.
 
 ## Conferência
 

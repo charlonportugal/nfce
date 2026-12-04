@@ -4,8 +4,9 @@
 require_relative "../lib/nfce"
 
 command = ARGV.shift
-unless %w[status autorizar-teste].include?(command)
-  warn "Uso: homologacao status|autorizar-teste"
+COMANDOS = %w[status autorizar-teste recebida ciencia distribuicao].freeze
+unless COMANDOS.include?(command)
+  warn "Uso: homologacao status|autorizar-teste|recebida CHAVE|ciencia CHAVE|distribuicao [ULT_NSU]"
   exit 2
 end
 
@@ -13,6 +14,26 @@ begin
   pfx_path = ENV.fetch("NFCE_PFX")
   password_path = ENV.fetch("NFCE_SENHA_FILE")
   cert = Nfce::Certificado.new(pfx: File.binread(pfx_path), senha: File.read(password_path).chomp)
+  # NF-e recebidas (Ambiente Nacional, homologação): NFCE_CNPJ é a empresa destinatária. Mostra só códigos, NSU,
+  # tipo e chave; nunca o XML.
+  if %w[recebida ciencia distribuicao].include?(command)
+    an = Nfce::AmbienteNacional.new(certificado: cert)
+    cnpj = ENV.fetch("NFCE_CNPJ")
+    resposta = case command
+    when "recebida" then an.por_chave(chave: ARGV.fetch(0), cnpj: cnpj)
+    when "ciencia" then an.manifestar(tipo: :ciencia, chave: ARGV.fetch(0), cnpj: cnpj)
+    else an.por_nsu(ultimo_nsu: Integer(ARGV.fetch(0, "0"), 10), cnpj: cnpj)
+    end
+    puts [resposta.codigo, resposta.motivo].join(" | ")
+    if resposta.respond_to?(:documentos)
+      puts "ultNSU #{resposta.ultimo_nsu} | maxNSU #{resposta.maximo_nsu}" if resposta.ultimo_nsu
+      resposta.documentos.each { |doc| puts [doc.nsu, doc.tipo, doc.chave].join(" | ") }
+    elsif resposta.protocolo
+      puts "protocolo #{resposta.protocolo}"
+    end
+    exit(resposta.retryable? ? 1 : 0)
+  end
+
   modelo = Integer(ENV.fetch("NFCE_MODELO", "65"), 10)
   client = Nfce::Client.new(certificado: cert, modelo: modelo)
   if command == "autorizar-teste" && modelo != 65
@@ -40,6 +61,9 @@ begin
   exit(result.retryable? ? 1 : 0)
 rescue KeyError => error
   warn "Variável obrigatória ausente: #{error.key}"
+  exit 2
+rescue IndexError
+  warn "Informe a chave de acesso"
   exit 2
 rescue
   warn "Falha ao preparar ou transmitir a consulta de homologação"

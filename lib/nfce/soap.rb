@@ -14,9 +14,12 @@ module Nfce
       doc.to_xml(save_with: SAVE).strip
     end
 
-    def self.envelope(payload, service)
+    # A Distribuição DF-e põe o nfeDadosMsg dentro do elemento da operação (wrapper: "nfeDistDFeInteresse").
+    def self.envelope(payload, service, wrapper: nil)
       namespace = "#{NFE}/wsdl/#{service}"
-      %(<soap:Envelope xmlns:soap="#{SOAP}"><soap:Body><nfeDadosMsg xmlns="#{namespace}">#{compact(payload)}</nfeDadosMsg></soap:Body></soap:Envelope>)
+      message = %(<nfeDadosMsg xmlns="#{namespace}">#{compact(payload)}</nfeDadosMsg>)
+      message = %(<#{wrapper} xmlns="#{namespace}">#{message}</#{wrapper}>) if wrapper
+      %(<soap:Envelope xmlns:soap="#{SOAP}"><soap:Body>#{message}</soap:Body></soap:Envelope>)
     end
 
     def self.parse(body)

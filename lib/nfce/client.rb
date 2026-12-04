@@ -8,9 +8,12 @@ require_relative "result"
 require_relative "soap"
 require_relative "evento"
 require_relative "inutilizacao"
+require_relative "transporte"
 
 module Nfce
   class Client
+    include Transporte
+
     # SVRS: https://dfe-portal.svrs.rs.gov.br/Nfce/Servicos (NFC-e) e https://dfe-portal.svrs.rs.gov.br/Nfe/Servicos (NF-e).
     # O DF usa a SVRS para a NF-e: Portal Nacional, "Relação de Serviços Web" (consultado em 01/12/2026).
     # Service URLs: https://github.com/nfephp-org/sped-nfe/blob/bc862a89ad89408d52c741bb0c9bebbfe6daf6aa/storage/wsnfe_4.00_mod65.xml
@@ -47,8 +50,6 @@ module Nfce
       }
       [ambiente, routes.transform_values(&:freeze).freeze]
     end.freeze
-    NETWORK_ERRORS = [Timeout::Error, SocketError, OpenSSL::SSL::SSLError, IOError, EOFError,
-      SystemCallError, Net::HTTPBadResponse, Net::ProtocolError].freeze
 
     def initialize(certificado:, ambiente: :homologacao, open_timeout: 5, read_timeout: 20, modelo: 65)
       endpoints = {65 => ENDPOINTS_NFCE, 55 => ENDPOINTS_NFE}.fetch(modelo) { raise ArgumentError, "Modelo deve ser 55 ou 65" }
@@ -233,54 +234,6 @@ module Nfce
     end
 
     private
-
-    def tp_amb
-      (@ambiente == :producao) ? "1" : "2"
-    end
-
-    def perform(kind, xml)
-      service, operation, url = @routes.fetch(kind)
-      uri = URI(url)
-      http = build_http(uri)
-      http.use_ssl = true
-      http.cert = @certificado.certificate
-      http.key = @certificado.key
-      http.ca_file = CA_FILE
-      http.verify_mode = OpenSSL::SSL::VERIFY_PEER
-      http.open_timeout = @open_timeout
-      http.read_timeout = @read_timeout
-      http.max_retries = 0
-      action = "#{Soap::NFE}/wsdl/#{service}/#{operation}"
-      request = Net::HTTP::Post.new(uri, "Content-Type" => %(application/soap+xml; charset=utf-8; action="#{action}"))
-      request.body = Soap.envelope(xml, service)
-      response = http.request(request)
-      code = Integer(response.code, 10)
-      return [nil, error_result(xml, "HTTP #{code}", code)] unless code == 200
-
-      doc = Soap.parse(response.body.to_s)
-      return [nil, error_result(xml, "Resposta SOAP inválida", code)] unless doc
-
-      [doc, nil]
-    rescue *NETWORK_ERRORS => error
-      [nil, error_result(xml, "Falha de comunicação (#{error.class})")]
-    end
-
-    def error_result(xml, message, code = nil)
-      Result.new(status: :error, motivo: message, request_xml: xml, http_status: code)
-    end
-
-    def build_http(uri)
-      Net::HTTP.new(uri.host, uri.port)
-    end
-
-    def invalid_response(xml, root = nil)
-      Result.new(status: :error, codigo: response_code(root), motivo: Soap.text(root, "xMotivo") || "Resposta SOAP incompleta", request_xml: xml, http_status: 200)
-    end
-
-    def response_code(node)
-      value = node&.at_xpath("./*[local-name()='cStat']")&.text
-      Integer(value, 10) if value&.match?(/\A[0-9]{3}\z/)
-    end
 
     def response_key_mismatch?(node, chave)
       node.xpath(".//*[local-name()='chNFe']").any? { |key| key.text != chave.to_s }

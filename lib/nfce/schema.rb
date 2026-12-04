@@ -14,16 +14,22 @@ module Nfce
       end
     end
 
-    ROOT = "schemas/PL_010h_v1.03"
+    ROOT = "schemas"
+    PL = "PL_010h_v1.03"
     SCHEMAS = {
-      nfe: "NFe/nfe_v4.00.xsd",
-      envi_nfe: "NFe/enviNFe_v4.00.xsd",
-      cons_sit: "NFe/consSitNFe_v4.00.xsd",
-      cons_stat: "NFe/consStatServ_v4.00.xsd",
-      env_evento_canc: "Evento/envEventoCancNFe_v1.00.xsd",
-      env_evento: "Evento/envEvento_v1.00.xsd",
-      evento_cce: "Evento/e110110_v1.00.xsd",
-      inut: "NFe/inutNFe_v4.00.xsd"
+      nfe: "#{PL}/NFe/nfe_v4.00.xsd",
+      envi_nfe: "#{PL}/NFe/enviNFe_v4.00.xsd",
+      cons_sit: "#{PL}/NFe/consSitNFe_v4.00.xsd",
+      cons_stat: "#{PL}/NFe/consStatServ_v4.00.xsd",
+      env_evento_canc: "#{PL}/Evento/envEventoCancNFe_v1.00.xsd",
+      env_evento: "#{PL}/Evento/envEvento_v1.00.xsd",
+      evento_cce: "#{PL}/Evento/e110110_v1.00.xsd",
+      evento_210200: "#{PL}/Evento/e210200_v1.00.xsd",
+      evento_210210: "#{PL}/Evento/e210210_v1.00.xsd",
+      evento_210220: "#{PL}/Evento/e210220_v1.00.xsd",
+      evento_210240: "#{PL}/Evento/e210240_v1.00.xsd",
+      dist_dfe: "PL_NFeDistDFe_104/distDFeInt_v1.01.xsd",
+      inut: "#{PL}/NFe/inutNFe_v4.00.xsd"
     }.freeze
 
     def self.validate!(xml, kind)

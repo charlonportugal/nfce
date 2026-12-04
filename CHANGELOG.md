@@ -1,5 +1,15 @@
 # Histórico de alterações
 
+## 0.3.0
+
+- NF-e recebidas: `Nfce::AmbienteNacional` com a Distribuição DF-e (`por_chave` e `por_nsu`, leiaute distDFeInt 1.01
+  do pacote PL_NFeDistDFe_104) e a manifestação do destinatário (`manifestar`: confirmação, ciência, desconhecimento e
+  operação não realizada, `cOrgao` 91), validadas nos XSDs oficiais.
+- CA própria para os servidores do Ambiente Nacional (AC SERPRO AR46 OV TLS CA 2025 e GlobalSign Root R46).
+- `script/homologacao recebida|ciencia|distribuicao` para testar com o A1 da empresa destinatária.
+- O envio SOAP passou para `Nfce::Transporte`, usado pelo `Client` e pelo `AmbienteNacional`; nada muda no XML da
+  NFC-e e da NF-e.
+
 ## 0.2.0
 
 - NF-e modelo 55 para venda dentro do DF: `Nota.new(modelo: 55, destinatario:, consumidor_final:, presenca:)`, com destinatário CNPJ (inclusive alfanumérico) ou CPF, endereço, indicador e inscrição estadual e e-mail. Sem QR Code e com `tpImp` 1.

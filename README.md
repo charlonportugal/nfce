@@ -125,6 +125,32 @@ cliente.corrigir(chave: nota.chave, cnpj: emitente[:cnpj], sequencia: 1,
 
 `sequencia` começa em 1 e cresce a cada carta da mesma nota (até 20). Cada carta substitui a anterior, então o texto deve repetir as correções que continuam valendo. `:corrected` traz `protocolo` e o `procEventoNFe` em `xml`; `:duplicate` (573) indica sequência já usada.
 
+## NF-e recebidas: Distribuição DF-e e manifestação (Ambiente Nacional)
+
+Para buscar na Sefaz a NF-e de uma compra (a empresa é a destinatária), com o certificado A1 da própria empresa:
+
+```ruby
+an = Nfce::AmbienteNacional.new(certificado: certificado, ambiente: :homologacao)
+resposta = an.por_chave(chave: chave_do_danfe, cnpj: cnpj_da_empresa)
+# :found (138) traz resposta.documentos: Documento(nsu, tipo, schema, chave, xml)
+#   tipo :resumo (resNFe) antes da manifestação; :completa (nfeProc) depois
+
+an.manifestar(tipo: :ciencia, chave: chave_do_danfe, cnpj: cnpj_da_empresa) # 210210, libera o XML completo
+an.por_nsu(ultimo_nsu: 0, cnpj: cnpj_da_empresa) # tudo o que chegou depois do último NSU (distNSU)
+```
+
+- `por_chave` e `por_nsu` devolvem `Nfce::AmbienteNacional::Resposta` com `status` `:found` (138), `:none` (137),
+  `:blocked` (656), `:rejected` (outra recusa, como 217, 632, 640, 641, 653 e 654) ou `:error` (rede), além de
+  `codigo`, `motivo`, `ultimo_nsu`, `maximo_nsu` e `documentos`. O `docZip` já vem aberto (gzip + base64).
+- `manifestar` aceita `:confirmacao` (210200), `:ciencia` (210210), `:desconhecimento` (210220, justificativa
+  opcional) e `:nao_realizada` (210240, justificativa de 15 a 255 caracteres). Devolve `Nfce::Result` com `:registered`
+  (135 ou 136, com o `procEventoNFe` em `xml`), `:duplicate` (573), `:rejected` ou `:error`.
+- **Uso indevido** (NT 2014.002 v1.40, item 3.11.4): no máximo 20 consultas por chave ou por NSU por hora por CNPJ;
+  no `distNSU`, esperar 1 hora depois de 137 e sempre continuar do `ultimo_nsu` devolvido. A 656 bloqueia o CNPJ por
+  1 hora, e consultar antes zera o tempo. Quem chama controla a cota; a gema só devolve `:blocked`.
+- Só NF-e (modelo 55) é distribuída, e só por 90 dias depois de chegar ao Ambiente Nacional.
+- Os servidores do Ambiente Nacional usam outra cadeia TLS que a SVRS (`lib/nfce/ca/ambiente_nacional.pem`).
+
 ## Resultados e ações do app
 
 Cada método de `Client` devolve um `Nfce::Result`, com `status`, `codigo` (cStat), `motivo`, `chave`, `chave_existente`, `protocolo`, `autorizada_em`, `xml`, `request_xml` e `http_status` conforme a resposta. `retryable?` é verdadeiro apenas quando `status == :error`; essa indicação não dispensa as restrições de retry abaixo.
@@ -160,6 +186,8 @@ bundle exec standardrb
 ```
 
 Para testar a SVRS de homologação com seu A1 real, configure `NFCE_PFX` com o caminho do PFX e `NFCE_SENHA_FILE` com o caminho de um arquivo privado que contenha a senha. `script/homologacao status` consulta o serviço. `script/homologacao autorizar-teste` também exige `NFCE_CNPJ`, `NFCE_IE`, `NFCE_RAZAO_SOCIAL`, `NFCE_LOGRADOURO`, `NFCE_NUMERO`, `NFCE_BAIRRO` e `NFCE_CEP`; `NFCE_SERIE` e `NFCE_NUMERO_NFE` são opcionais. O último comando envia uma NFC-e de teste e **usa um número fiscal**: escolha um número adequado antes de executá-lo. Com `NFCE_MODELO=55`, `status` consulta o serviço da NF-e; `autorizar-teste` é só da NFC-e.
+
+NF-e recebidas (Ambiente Nacional de homologação), com `NFCE_CNPJ` da empresa **destinatária**: `script/homologacao recebida CHAVE` consulta a nota pela chave, `script/homologacao ciencia CHAVE` registra a Ciência da Operação (evento fiscal em nome da empresa) e `script/homologacao distribuicao [ULT_NSU]` lista o que chegou depois do NSU. Mostram só código, motivo, NSU, tipo e chave, nunca o XML. Respeite o limite de 20 consultas por hora do CNPJ.
 
 ```sh
 bundle exec script/homologacao status

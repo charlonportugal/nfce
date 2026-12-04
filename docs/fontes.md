@@ -458,3 +458,49 @@ imposto, transportador, produtos e dados adicionais; os produtos continuam nas f
 cabeçalho. A tabela de larguras do Code 128 é a da ISO/IEC 15417.
 **Fonte:** MOC 7.0, Anexo II (Manual de Especificações Técnicas do DANFE).
 **Estado:** layout conferido a olho no PDF gerado; a conferência com o contador fica para a homologação.
+
+## 24. Distribuição DF-e (NF-e recebidas)
+
+**Decisão:** `Nfce::AmbienteNacional#por_chave` (`consChNFe`) e `#por_nsu` (`distNSU`) no serviço
+`NFeDistribuicaoDFe`, leiaute `distDFeInt` 1.01, com o `nfeDadosMsg` dentro do elemento `nfeDistDFeInteresse`. O pedido
+é validado no `distDFeInt_v1.01.xsd`; os `docZip` (gzip + base64) são abertos com limite de 5 MB cada. 138 vira
+`:found`, 137 `:none`, 656 `:blocked`; as recusas da consulta por chave (217, 632, 640, 641, 653, 654) viram `:rejected`.
+**Fontes:**
+- NT 2014.002 v1.40 (03/07/2026), Portal Nacional › Notas Técnicas, `exibirArquivo.aspx?conteudo=uWO2d/gTuWg=` (PDF
+  SHA-256 `156dcb170e205c076a6da86aedf56a04afcec3aef8e373dd7fbf7ccb068da029`): itens 3.5 a 3.7 (resumo antes da
+  manifestação, 90 dias), regras H10 a H19 e item 3.11.4 (uso indevido: 20 consultas por chave ou NSU por hora por
+  CNPJ; 1 hora depois de 137 no `distNSU`; a 656 bloqueia 1 hora e consultar antes zera o tempo).
+- Pacote de Liberação Distribuição de DF-e v1.04 (03/07/2026), Portal Nacional › Esquemas XML,
+  `exibirArquivo.aspx?conteudo=IzuP2y0G6hk=` (zip SHA-256
+  `9bd6d478dd04770016783a914111f3e2cc794c6a2f2b62ac7243fb101c138740`), copiado sem alteração para
+  `schemas/PL_NFeDistDFe_104/`. O pacote não traz o `xmldsig-core-schema_v1.01.xsd` que `resNFe` e `resEvento`
+  importam; a gema só valida o pedido (`distDFeInt`).
+- Endereços do Ambiente Nacional: `nfephp-org/sped-nfe`, `storage/wsnfe_4.00_mod55.xml`, seção AN (consultado em
+  03/12/2026); o envelope com `nfeDistDFeInteresse`: `src/Tools.php`, `sefazDistDFe`.
+**Estado:** schemas e regras confirmados no Portal; endereços a conferir na primeira consulta em homologação.
+
+## 25. Manifestação do destinatário
+
+**Decisão:** `Nfce::Evento.manifestacao` com o `envEvento` genérico, `cOrgao` 91 (Ambiente Nacional), `nSeqEvento` 1 e
+`Id` = `ID` + tipo + chave + `01`, e o `detEvento` validado no schema do evento: 210200 "Confirmacao da Operacao",
+210210 "Ciencia da Operacao", 210220 "Desconhecimento da Operacao" (`xJust` opcional) e 210240 "Operacao nao
+Realizada" (`xJust` obrigatório, 15 a 255 caracteres). 135 e 136 viram `:registered`; 573, `:duplicate`.
+**Fontes:** Pacote de Liberação Evento Manifesta Destinatário v1.01 (30/05/2014), Portal Nacional › Esquemas XML,
+`exibirArquivo.aspx?conteudo=Q7x6aqhBAy4=` (zip SHA-256
+`05877dd4a4a42ea7e1b251a2c2ecc365d3c73f3a1a9794760486db7cbe2a116e`); os quatro `e2102x0_v1.00.xsd` copiados sem
+alteração para `schemas/PL_010h_v1.03/Evento/`. `cOrgao` 91 para o Ambiente Nacional: `sped-nfe`,
+`sefazManifesta` (`sefazEvento('AN', …)`).
+**Estado:** schemas confirmados; prazos legais da manifestação a conferir.
+
+## 26. TLS do Ambiente Nacional
+
+**Decisão:** `lib/nfce/ca/ambiente_nacional.pem` com a AC SERPRO AR46 OV TLS CA 2025 e a GlobalSign Root R46, usado só
+pelo `AmbienteNacional`. A cadeia ICP-Brasil da SVRS continua em `ca/icp_brasil.pem`.
+**Fontes:** `openssl s_client` em `hom1.nfe.fazenda.gov.br` e `www1.nfe.fazenda.gov.br` (03/12/2026): folha emitida pela
+AC SERPRO AR46, sem a intermediária no handshake. Intermediária pelo AIA
+`http://secure.globalsign.com/cacert/acserproar46ovtlsca2025.crt` (SHA-256
+`F2:70:95:D0:B4:0D:F7:65:59:94:04:01:1C:F8:B1:67:DA:06:26:0E:81:DD:A7:27:F1:63:EF:08:22:10:71:E4`, válida até
+15/10/2030); raiz pelo AIA `http://secure.globalsign.com/cacert/rootr46.crt`, igual à do repositório do sistema (SHA-256
+`4F:A3:12:6D:8D:3A:11:D1:C4:85:5A:4F:80:7C:BA:D6:CF:91:9D:3A:5A:88:B0:3B:EA:2C:63:72:D9:3C:40:C9`).
+**Estado:** conferido com a folha de homologação (fixture `test/fixtures/an_homologacao_leaf.pem`, válida até
+19/12/2026; o teste usa data fixa).
