@@ -41,10 +41,11 @@ module Nfce
       request.body = Soap.envelope(xml, service, wrapper: wrapper)
       response = http.request(request)
       code = Integer(response.code, 10)
-      return [nil, error_result(xml, "HTTP #{code}", code)] unless code == 200
+      fault = Soap.fault(response.body.to_s)
+      return [nil, error_result(xml, ["HTTP #{code}", fault].compact.join(": "), code)] unless code == 200
 
       doc = Soap.parse(response.body.to_s)
-      return [nil, error_result(xml, "Resposta SOAP inválida", code)] unless doc
+      return [nil, error_result(xml, ["Resposta SOAP inválida", fault].compact.join(": "), code)] unless doc
 
       [doc, nil]
     rescue *NETWORK_ERRORS => error

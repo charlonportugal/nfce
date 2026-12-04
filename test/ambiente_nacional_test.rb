@@ -107,6 +107,17 @@ class AmbienteNacionalTest < Minitest::Test
     assert resposta.retryable?
   end
 
+  def test_soap_fault_traz_o_motivo_do_servidor
+    fault = %(<soap:Envelope xmlns:soap="#{SOAP}"><soap:Body><soap:Fault><soap:Code><soap:Value>soap:Receiver</soap:Value></soap:Code>) +
+      %(<soap:Reason><soap:Text xml:lang="pt">Server was unable to process request.  ---> Elemento inesperado</soap:Text></soap:Reason></soap:Fault></soap:Body></soap:Envelope>)
+    stub_request(:post, DIST).to_return(status: 500, body: fault)
+    resposta = an.por_chave(chave: chave, cnpj: DESTINATARIO_CNPJ)
+    assert_equal [:error, 500, "HTTP 500: Server was unable to process request. ---> Elemento inesperado"],
+      [resposta.status, resposta.http_status, resposta.motivo]
+    stub_request(:post, DIST).to_return(status: 200, body: fault)
+    assert_equal "Resposta SOAP inválida: Server was unable to process request. ---> Elemento inesperado", an.por_chave(chave: chave, cnpj: DESTINATARIO_CNPJ).motivo
+  end
+
   def test_documento_invalido_ou_grande_demais_vira_erro
     grande = "<resNFe>#{"a" * (Nfce::AmbienteNacional::MAXIMO_DOCUMENTO + 1)}</resNFe>"
     [

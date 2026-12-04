@@ -32,6 +32,15 @@ module Nfce
       nil
     end
 
+    # Texto do soap:Fault (motivo do servidor), curto, para o log de quem chama; nil sem Fault.
+    def self.fault(body)
+      doc = Nokogiri::XML(body) { |config| config.nonet }
+      text = doc.at_xpath("//*[local-name()='Fault']//*[local-name()='Text' or local-name()='faultstring']")&.text
+      text&.gsub(/\s+/, " ")&.strip&.slice(0, 200)
+    rescue Nokogiri::XML::SyntaxError
+      nil
+    end
+
     def self.find(node, name)
       node&.at_xpath(".//*[local-name()='#{name}']")
     end
