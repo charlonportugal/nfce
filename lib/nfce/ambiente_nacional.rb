@@ -36,6 +36,8 @@ module Nfce
     UF_AUTOR = "53"
     # Tamanho máximo de um documento descompactado: o maior XML de NF-e fica bem abaixo disso.
     MAXIMO_DOCUMENTO = 5 * 1024 * 1024
+    # A chave pode trazer o CNPJ alfanumérico do emitente (TChNFe do PL_NFeDistDFe_104).
+    CHAVE = /\A\d{6}[0-9A-Z]{12}\d{26}\z/
     TIPOS = {"resNFe" => :resumo, "nfeProc" => :completa, "resEvento" => :resumo_evento, "procEventoNFe" => :evento}.freeze
 
     Documento = Data.define(:nsu, :tipo, :schema, :chave, :xml) do
@@ -61,7 +63,7 @@ module Nfce
     # A NF-e da chave, se o CNPJ for destinatário (ou transportador, ou autorizado no XML). Antes da manifestação, o
     # destinatário recebe só o resumo (resNFe); depois, o nfeProc completo.
     def por_chave(chave:, cnpj:)
-      raise ArgumentError, "Chave inválida" unless chave.to_s.match?(/\A\d{44}\z/)
+      raise ArgumentError, "Chave inválida" unless chave.to_s.match?(CHAVE)
       raise ArgumentError, "Chave inválida: a Distribuição só entrega NF-e (modelo 55)" unless chave.to_s[20, 2] == "55"
 
       distribuir(cnpj, "<consChNFe><chNFe>#{chave}</chNFe></consChNFe>")

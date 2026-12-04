@@ -81,7 +81,8 @@ module Nfce
     end
 
     def self.envelope(tipo:, sequencia:, chave:, cnpj:, quando:, ambiente:, orgao: "53", &detalhe)
-      raise ArgumentError, "Chave inválida" unless chave.to_s.match?(/\A\d{44}\z/)
+      # TChNFe aceita o CNPJ alfanumérico do emitente: a NF-e recebida pode vir de um fornecedor com ele.
+      raise ArgumentError, "Chave inválida" unless chave.to_s.match?(/\A\d{6}[0-9A-Z]{12}\d{26}\z/)
       raise ArgumentError, "CNPJ inválido" unless cnpj.to_s.match?(/\A[0-9A-Z]{12}\d{2}\z/)
 
       Nokogiri::XML::Builder.new do |xml|

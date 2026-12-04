@@ -129,6 +129,19 @@ class AmbienteNacionalTest < Minitest::Test
     assert_raises(ArgumentError) { Nfce::AmbienteNacional.new(certificado: certificado_teste, ambiente: :teste) }
   end
 
+  def test_chave_com_cnpj_alfanumerico_do_emitente
+    alfanumerica = chave[0, 6] + "12ABC34501DE" + chave[18..]
+    stub = stub_request(:post, DIST).with { |request| request.body.include?("<chNFe>#{alfanumerica}</chNFe>") }
+      .to_return(status: 200, body: dist_response(137))
+    assert_equal :none, an.por_chave(chave: alfanumerica, cnpj: DESTINATARIO_CNPJ).status
+    assert_requested stub
+
+    stub_request(:post, EVENTO).with { |request| request.body.include?("ID210210#{alfanumerica}01") }
+      .to_return(status: 200, body: evento_response(135).sub(chave, alfanumerica))
+    assert_equal :registered, an.manifestar(tipo: :ciencia, chave: alfanumerica, cnpj: DESTINATARIO_CNPJ).status
+    assert_raises(ArgumentError) { an.por_chave(chave: "53261A" + chave[6..], cnpj: DESTINATARIO_CNPJ) }
+  end
+
   # --- Distribuição por NSU ---
 
   def test_por_nsu_segue_o_ultimo_nsu_e_traz_varios_documentos
